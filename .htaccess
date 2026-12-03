@@ -23,6 +23,16 @@
   <FilesMatch "^(quotation|quotation-WP|proposal)\.html$">
     Header set Referrer-Policy "strict-origin-when-cross-origin"
   </FilesMatch>
+  # Homepage: point agents at the Markdown summary of the site (RFC 8288), and tell caches the
+  # answer depends on Accept (agents asking for text/markdown get llms.txt, see the rewrite below).
+  <FilesMatch "^index\.html$">
+    Header set Link "</llms.txt>; rel=\"alternate\"; type=\"text/markdown\", </llms.txt>; rel=\"describedby\"; type=\"text/markdown\""
+    Header append Vary "Accept"
+  </FilesMatch>
+  <FilesMatch "^llms\.txt$">
+    Header set Content-Type "text/markdown; charset=utf-8"
+    Header append Vary "Accept"
+  </FilesMatch>
   # CRM pages: never cache, never leak the secret signing link as a referrer.
   <FilesMatch "^(crm|sign)\.html$">
     Header set Referrer-Policy "no-referrer"
@@ -43,6 +53,10 @@
 
   # ---------- /index.html -> / ----------
   RewriteRule ^index\.html$ / [R=301,L]
+
+  # ---------- agents asking for Markdown on the homepage get llms.txt ----------
+  RewriteCond %{HTTP_ACCEPT} text/markdown [NC]
+  RewriteRule ^$ /llms.txt [L]
 
   # ---------- legacy blog posts -> case studies ----------
   RewriteRule ^blogchromatafilms/shashanadomantassaboniswedding/?$ /domantas-sabonis.html [R=301,L,NC]

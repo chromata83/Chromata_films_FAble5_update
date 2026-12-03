@@ -351,7 +351,7 @@ const FOOTER = (withCta = true) => `${withCta ? `<section class="begin" data-the
     </div>
     <div>
       <h4>Studio</h4>
-      <a href="the-studio.html">The Studio</a>
+      <a href="the-studio.html">About the studio</a>
       <a href="journal.html">Journal</a>
       <a href="awards-press.html">Awards &amp; Press</a>
       <a href="contact.html">Contact Us</a>

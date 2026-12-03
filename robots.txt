@@ -1,5 +1,8 @@
 # Chromata Films — https://www.chromatafilms.com
+# Content signals (contentsignals.org): search indexing, AI answers and AI training are all allowed,
+# in line with the AI crawlers welcomed below.
 User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
 Disallow: /gettoknowusmore.html
 
