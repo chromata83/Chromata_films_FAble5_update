@@ -4979,7 +4979,10 @@ const AI_AGENTS = [
 
 const disallowLines = [...NOINDEX_FILES].map((f) => `Disallow: /${f}`).join("\n");
 const robots = `# Chromata Films — https://www.chromatafilms.com
+# Content signals (contentsignals.org): search indexing, AI answers and AI training are all allowed,
+# in line with the AI crawlers welcomed below.
 User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
 ${disallowLines}
 

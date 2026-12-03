@@ -26,7 +26,8 @@
   # Homepage: point agents at the Markdown summary of the site (RFC 8288), and tell caches the
   # answer depends on Accept (agents asking for text/markdown get llms.txt, see the rewrite below).
   <FilesMatch "^index\.html$">
-    Header set Link "</llms.txt>; rel=\"alternate\"; type=\"text/markdown\", </llms.txt>; rel=\"describedby\"; type=\"text/markdown\""
+    # (no quotes inside the value: Hostinger's server sends a backslash-escaped quote as is)
+    Header set Link "</llms.txt>; rel=alternate, </llms.txt>; rel=describedby"
     Header append Vary "Accept"
   </FilesMatch>
   <FilesMatch "^llms\.txt$">
