@@ -60,9 +60,9 @@
         '<div class="fld"><span>Options</span>' + optRows + "</div>" +
         '<label class="qe-chk"><input type="checkbox" id="qeCreator"' + (a.creator === "1" ? " checked" : "") + "> Content creator, same day edit · " + eur(pr(Q.CREATOR[1].price, "k")) + "</label>" +
         '<label class="fld"><span>Privacy</span><select id="qePrivacy">' + opts(Q.PRIVACY, a.privacy || "A", "", "p") + "</select></label>" +
-        '<div class="grid2"><label class="fld"><span>Travel / accommodation (€)</span><input id="qeTravel" type="number" min="0" step="any" value="' + (p.travel_fees == null ? "" : esc(p.travel_fees)) + '" placeholder="Empty = still to be confirmed"></label>' +
-        '<div class="fld"><span>Planner commission <small>(private)</small></span><div class="inl"><input id="qeCmt" type="number" min="0" step="any" value="' + esc(cmt) + '" placeholder="0" aria-label="Planner commission"><select id="qeCmtU" aria-label="Commission unit" style="max-width:72px"><option value="eur">€</option><option value="pct">%</option></select></div></div></div>' +
-        '<p class="hint" style="margin:-4px 0 0">Travel: once filled, the couple reads “Included” and the total contains it. Commission: added into the prices the couple sees, never shown as a line. A % applies to the quote including travel.</p>' +
+        travelHTML(p) +
+        '<div class="grid2"><div class="fld"><span>Planner commission <small>(private)</small></span><div class="inl"><input id="qeCmt" type="number" min="0" step="any" value="' + esc(cmt) + '" placeholder="0" aria-label="Planner commission"><select id="qeCmtU" aria-label="Commission unit" style="max-width:72px"><option value="eur">€</option><option value="pct">%</option></select></div></div></div>' +
+        '<p class="hint" style="margin:-4px 0 0">Commission: added into the prices the couple sees, never shown as a line. A % applies to the quote including travel.</p>' +
         '<div class="grid2"><label class="fld"><span>Issued on</span><input id="qeIssued" type="date" value="' + esc(issuedISO(p)) + '"></label><div class="fld"><span>&nbsp;</span><button class="btn ghost" id="qeToday" type="button">Issue again today</button></div></div>' +
         '<p class="hint" id="qeValid" style="margin:-4px 0 0"></p>' +
         '<div class="qe-free"><strong>Need more than this form?</strong> <a class="btn ghost sm" href="#/tools/quote/from-' + esc(p.id) + '">Edit freely in the quote builder</a><p class="hint" style="margin:6px 0 0">Opens this quote in the Tools builder: change any price, add or remove lines, add video upgrades the client can tick, set the travel amount. Nothing is saved until you press Save there, and the client keeps the same link.</p></div>' +
@@ -85,10 +85,33 @@
     });
     a.creator = $("#qeCreator").checked ? "1" : null;
     a.privacy = $("#qePrivacy").value;
-    var travel = $("#qeTravel").value.trim() === "" ? null : +$("#qeTravel").value;
+    var tm = ($("#qe [name=qeTrv]:checked") || {}).value || "tbc", parts = null, travel = null;
+    $("#qeTrvInc").hidden = tm !== "inc"; $("#qeTrvParts").hidden = tm !== "parts";
+    if (tm === "inc") travel = +$("#qeTravel").value || 0;
+    if (tm === "parts") {
+      parts = { flight: +$("#qeFlight").value || 0, stay: +$("#qeStay").value || 0, local: +$("#qeLocal").value || 0 };
+      travel = parts.flight + parts.stay + parts.local;
+      $("#qeTrvSum").textContent = eur(travel);
+    }
     var c = +$("#qeCmt").value || 0, base = Q.total(a);
     var amount = $("#qeCmtU").value === "pct" ? Math.round(c / 100 * (base + (travel || 0))) : Math.round(c);
-    return { a: a, travel: travel, commission: Math.max(0, amount), quote: Q.studioQuote(a, { travel: travel, commission: Math.max(0, amount) }) };
+    return { a: a, travel: travel, commission: Math.max(0, amount), quote: Q.studioQuote(a, { travel: travel, parts: parts, commission: Math.max(0, amount) }) };
+  }
+
+  /* Travel and accommodation: to be confirmed (not in the total), included (one amount, the couple reads "Included"),
+     or priced (flights, accommodation, local expenses: the couple reads each line with its amount). The parts are read back from the saved lines. */
+  function travelHTML(p) {
+    var parts = Q.travelPartsOf(p.quote_lines), mode = parts ? "parts" : p.travel_fees == null ? "tbc" : "inc";
+    var radio = function (v, label, small) { return '<label class="qe-chk"><input type="radio" name="qeTrv" value="' + v + '"' + (mode === v ? " checked" : "") + "> <strong>" + label + "</strong> <small>" + small + "</small></label>"; };
+    var money = function (id, label, v) { return '<label class="fld"><span>' + label + ' (€)</span><input id="' + id + '" type="number" min="0" step="any" value="' + (v ? esc(v) : "") + '" placeholder="0"></label>'; };
+    return '<div class="fld"><span>Travel and accommodation</span>' +
+      radio("tbc", "To be confirmed", "(the couple reads “TBC”; not in the total)") +
+      radio("inc", "Included", "(one amount, added to the total; the couple reads “Included” without the amount)") +
+      '<div id="qeTrvInc" style="margin:4px 0 6px 26px;max-width:240px"' + (mode === "inc" ? "" : " hidden") + ">" + money("qeTravel", "Amount", mode === "inc" ? p.travel_fees : "") + "</div>" +
+      radio("parts", "Priced", "(flights, accommodation and local expenses, each shown with its amount and added to the total)") +
+      '<div id="qeTrvParts" style="margin:4px 0 6px 26px"' + (mode === "parts" ? "" : " hidden") + '><div style="display:grid;grid-template-columns:repeat(3,minmax(0,170px));gap:10px">' +
+        money("qeFlight", "Flights", parts && parts.flight) + money("qeStay", "Accommodation", parts && parts.stay) + money("qeLocal", "Local expenses", parts && parts.local) + "</div>" +
+        '<p class="hint" style="margin:4px 0 0">Travel total: <strong id="qeTrvSum">' + eur(parts ? parts.flight + parts.stay + parts.local : 0) + "</strong> · a part left at 0 is not shown to the couple</p></div></div>";
   }
 
   function paint() {

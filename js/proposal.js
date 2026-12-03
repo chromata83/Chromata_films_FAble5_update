@@ -201,7 +201,7 @@
       if (st.valid_until) { validity.until = st.valid_until; validity.expired = !!st.expired; }
       if (C) { paint(); return; }
       if (Array.isArray(st.lines) && st.lines.length && st.total != null) {
-        model = { rows: st.lines.map(function (r) { return { l: String(r.l || ""), p: +r.p || 0, t: r.t === "tbc" || r.t === "inc" || r.t === "opt" ? r.t : "", s: r.s ? String(r.s) : "" }; }), total: +st.total, inc: st.lines.some(function (r) { return r.t === "inc"; }) };
+        model = { rows: st.lines.map(function (r) { return { l: String(r.l || ""), p: +r.p || 0, t: r.t === "tbc" || r.t === "inc" || r.t === "opt" ? r.t : "", s: r.s ? String(r.s) : "" }; }), total: +st.total, inc: st.lines.some(function (r) { return r.t === "inc" || !!(r.k && Q.TRAVEL_PARTS.some(function (k) { return k[0] === r.k; })); }) };
       } else if (st.travel_fees != null && st.total != null) {
         model = { rows: model.rows.map(function (r) { return r.t === "tbc" ? { l: "Travel / accommodation", p: 0, t: "inc" } : r; }), total: +st.total, inc: true };
       }

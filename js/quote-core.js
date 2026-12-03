@@ -263,6 +263,14 @@
   }
   /* the three parts of priced travel costs: [field in quote_custom.travel, line the client reads] */
   var TRAVEL_PARTS = [["flight", "Travel fees · Flights"], ["stay", "Travel fees · Accommodation"], ["local", "Travel fees · Local expenses"]];
+  /* t = { flight, stay, local } -> the priced lines (a part at 0 is left out) */
+  function travelPartLines(t) { var L = []; if (t) TRAVEL_PARTS.forEach(function (k) { var v = Math.max(0, +t[k[0]] || 0); if (v > 0) L.push({ key: "travelpart", part: k[0], label: k[1], price: v }); }); return L; }
+  /* the parts read back from saved rows ([{ l, p, t, k }]); null when the travel was not priced */
+  function travelPartsOf(rows) {
+    var o = { flight: 0, stay: 0, local: 0 }, any = false;
+    (Array.isArray(rows) ? rows : []).forEach(function (r) { if (r && o.hasOwnProperty(r.k)) { o[r.k] += +r.p || 0; any = true; } });
+    return any ? o : null;
+  }
   function customLines(d) {
     d = customRated(d);
     var L = [], p = pkgById(d.packages, d.chosen) || d.packages[0];
@@ -276,7 +284,7 @@
       L.push({ key: l.on ? "line" : "optional", label: l.name + qtyLabel(l), sub: (l.card || l.band) ? disc : l.sub, price: lineAmt(l) });
     });
     if (d.travel.show && d.travel.priced && d.travel.amount > 0) {
-      TRAVEL_PARTS.forEach(function (k) { if (d.travel[k[0]] > 0) L.push({ key: "travelpart", label: k[1], price: d.travel[k[0]] }); });
+      L = L.concat(travelPartLines(d.travel));
     } else if (d.travel.show) L.push(d.travel.tbc ?{ key: "travel", label: "Travel fees and accommodation", sub: "To be confirmed, depending on the number of days and the dates", price: 0 } : { key: "travel", label: "Travel / accommodation", price: 0 });
     return L;
   }
@@ -340,7 +348,10 @@
     var pr = function (price, key) { return up(price, key, a); };
     rows = Array.isArray(rows) && rows.length ? rows : studioQuote(a, { travel: null, commission: 0 }).rows;
     var cur = by(COLLECTIONS, a.wedding), target = 0, travel = { show: true, tbc: true, amount: 0 };
+    var parts = travelPartsOf(rows);
+    if (parts) travel = { show: true, tbc: false, priced: true, flight: parts.flight, stay: parts.stay, local: parts.local, amount: parts.flight + parts.stay + parts.local };
     rows.forEach(function (r) {
+      if (r.k && parts) return;   // a priced travel part: already in `travel`
       if (r.t === "tbc") travel = { show: true, tbc: true, amount: 0 };
       else if (r.t === "inc") travel = { show: true, tbc: false, amount: +r.p || 0 };
       else if (r.t !== "opt") target += +r.p || 0;   // what the couple pays, without travel
@@ -575,7 +586,16 @@
      - the wedding planner's commission: a private amount. It is spread over the priced lines in proportion, so the
        couple only ever sees ordinary prices that add up to the total. There is never a commission line.
      Returns { rows: [{ l: label, p: price, t: "" | "tbc" | "inc" }], total, base, commission, travel }. */
-  function studioQuote(a, ex) { return spread(lines(a), ex); }
+  function studioQuote(a, ex) {
+    ex = ex || {};
+    var L = lines(a), P = travelPartLines(ex.parts);
+    if (P.length) {   // travel priced in parts (flights, accommodation, local expenses): they take the place of the travel line
+      var at = -1; L.forEach(function (l, i) { if (l.key === "travel") at = i; });
+      L = at > -1 ? L.slice(0, at).concat(P, L.slice(at + 1)) : L.concat(P);
+      ex = Object.assign({}, ex, { travel: 0 });
+    }
+    return spread(L, ex);
+  }
   /* the shared maths: L = priced lines [{ key, label, price, sub? }]; a line with key "travel" is the travel / accommodation line */
   function spread(L, ex) {
     ex = ex || {};
@@ -589,7 +609,7 @@
       /* an option the client has not validated yet: listed with its price, but not counted anywhere */
       if (l.key === "optional") return l.sub ? { l: l.label, p: l.price, t: "opt", s: l.sub } : { l: l.label, p: l.price, t: "opt" };
       /* a priced part of the travel costs (flights, accommodation, local expenses): shown with its amount, never touched by a commission */
-      if (l.key === "travelpart") { var tq = Math.max(0, Math.round(l.price)); tp += tq; return { l: l.label, p: tq, t: "" }; }
+      if (l.key === "travelpart") { var tq = Math.max(0, Math.round(l.price)); tp += tq; return { l: l.label, p: tq, t: "", k: l.part }; }
       var p = Math.round(l.price * f);
       sum += p;
       if (l.price > 0 && (big < 0 || l.price > L[big].price)) big = i;
@@ -868,7 +888,7 @@
   w.CQ = {
     EMAIL: EMAIL, WHATSAPP: WHATSAPP,
     eur: eur, esc: esc, clip: clip,
-    fmtDate: fmtDate, calendarLink: calendarLink, todayISO: todayISO, ISO: ISO, EVENT_HOURS: EVENT_HOURS, TRAVEL_TBC: TRAVEL_TBC, TRAVEL_PARTS: TRAVEL_PARTS,travelNote: travelNote, COLLECTIONS: COLLECTIONS, TEAM: TEAM, OPTIONS: OPTIONS, CREATOR: CREATOR, PRIVACY: PRIVACY,
+    fmtDate: fmtDate, calendarLink: calendarLink, todayISO: todayISO, ISO: ISO, EVENT_HOURS: EVENT_HOURS, TRAVEL_TBC: TRAVEL_TBC, TRAVEL_PARTS: TRAVEL_PARTS, travelPartsOf: travelPartsOf, travelNote: travelNote, COLLECTIONS: COLLECTIONS, TEAM: TEAM, OPTIONS: OPTIONS, CREATOR: CREATOR, PRIVACY: PRIVACY,
     by: by, blank: blank, lines: lines, total: total, recapText: recapText, selection: selection, fromSel: fromSel, priceTable: priceTable,
     up: up, MARKUP: MARKUP, evWaived: evWaived, COMPARE: COMPARE, compareSection: compareSection, aboutSection: aboutSection, photosSection: photosSection,
     ABOUT: ABOUT, ABOUT_GENERIC: ABOUT_GENERIC, safeImg: safeImg, emLast: emLast, customBlank: customBlank, customClean: customClean, customLines: customLines, customQuote: customQuote,
