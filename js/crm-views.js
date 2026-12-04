@@ -154,13 +154,28 @@
       var ready = PH.on && PH.packages.length && PH.packages.every(function (k) { return k.price > 0; });
       phBox.innerHTML = '<h2>Photography collections</h2><p class="hint">Written once here, they are offered on the website quotation (couples and wedding planners) as their own step and their own comparison under the film collections, and every new custom quote starts from them (each quote can then change them). Planner rate: +10%. Travel stays to be confirmed on the website; in a custom quote each collection gets its own travel costs.</p>' +
         A.photoEditor.html(PH, { toggle: "Offer photography on the website quotation" }) +
-        '<p class="hint" style="margin-top:10px"><strong>' + (ready ? "Live on the website once you save." : PH.on ? "Not on the website yet: give every collection a price." : "Not on the website (switched off).") + "</strong> Nothing changes until you press Save settings.</p>";
+        '<p class="hint" style="margin-top:10px"><strong>' + (ready ? "Live on the website once you save." : PH.on ? "Not on the website yet: give every collection a price." : "Not on the website (switched off).") + "</strong> Nothing changes until you save.</p>" +
+        '<div class="acts"><button class="btn" type="button" id="sPhSave">Save the photography collections</button></div>';
     }
     if (phBox) {
       phDraw();
       phBox.addEventListener("input", function (e) { if (A.photoEditor.field(PH, e.target) === "draw") phDraw(); });
       phBox.addEventListener("change", function (e) { if (A.photoEditor.field(PH, e.target) === "draw") phDraw(); });
-      phBox.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-phact]"); if (b && A.photoEditor.action(PH, b)) phDraw(); });
+      phBox.addEventListener("click", function (e) {
+        if (e.target.closest && e.target.closest("#sPhSave")) { savePhoto(); return; }
+        var b = e.target.closest && e.target.closest("[data-phact]"); if (b && A.photoEditor.action(PH, b)) phDraw();
+      });
+    }
+    /* the photography collections as the database keeps them (no client choice, no travel: the website's travel stays to be confirmed) */
+    function photoJSON() { var ph = CQ.photoClean(PH); ph.chosen = ""; ph.packages.forEach(function (k) { delete k.travel; }); return JSON.stringify(ph); }
+    /* their own button: saved at once, and the price list the database recomputes website quotes from follows */
+    function savePhoto() {
+      var b = $("#sPhSave"); if (b) b.disabled = true;
+      api.saveSettings({ quote_photo: photoJSON() }).then(A.reload).then(function () {
+        if (A.syncQuoteSettings) A.syncQuoteSettings();
+        toast(CQ.photoReady() ? "Photography collections saved: they are on the website quotation" : "Photography collections saved (not on the website yet: switch them on and give every collection a price)");
+        if (b) b.disabled = false;
+      }).catch(function (e) { if (b) b.disabled = false; fail(e); });
     }
     var pad = C.signaturePad($("#sPad"), function () {}), cleared = false;
     $("#sClear").onclick = function () { pad.clear(); };
@@ -173,7 +188,7 @@
       $$("[data-bank]").forEach(function (t) { o[t.getAttribute("data-bank")] = t.value.trim(); });
       $$("[data-tpl]").forEach(function (t) { var k = t.getAttribute("data-tpl"); o[k] = t.value.trim() === T.DEFAULT_EMAILS[k] ? "" : t.value.trim(); });
       if (!pad.isEmpty()) o.studio_signature = pad.png(); else if (cleared) o.studio_signature = "";
-      if (phBox) { var ph = CQ.photoClean(PH); ph.chosen = ""; ph.packages.forEach(function (k) { delete k.travel; }); o.quote_photo = JSON.stringify(ph); }
+      if (phBox) o.quote_photo = photoJSON();
       /* the price list the database recomputes website quotes from follows the photography collections at once */
       api.saveSettings(o).then(A.reload).then(function () { if (A.syncQuoteSettings) A.syncQuoteSettings(); toast("Settings saved"); views.settings(); }).catch(fail);
     };

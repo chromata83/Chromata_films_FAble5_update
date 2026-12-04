@@ -65,8 +65,9 @@
      Used by the three collections above and by the studio's own packages (custom quotes). */
   function cardsHTML(cols, rows, chosen, o, priceOf) {
     return cols.map(function (c, i) {
-      var is = chosen === c.v;
-      return '<article class="px-col' + (is ? " is-chosen" : "") + (o.pick ? " is-pick" : "") + '"' + (o.pick ? ' data-v="' + c.v + '"' + (o.group ? ' data-g="' + o.group + '"' : "") + ' tabindex="0" role="button" aria-pressed="' + is + '" aria-label="' + (is ? "Your choice: " : "Choose ") + esc(c.name) + '"' : "") + '><header><span class="px-col__tag">' + (is ? "Your choice" : (o.pick ? "Choose this one" : "&nbsp;")) + "</span><h3>" + esc(c.short) + "<small>" + esc(o.word || "collection") + "</small></h3>" +
+      var is = Array.isArray(chosen) ? chosen.indexOf(c.v) > -1 : chosen === c.v;   // (a list: several can be chosen, e.g. photography collections; a click adds or removes one)
+      var tag = is ? (o.multi ? "In your quote" : "Your choice") : o.pick ? (o.multi ? "Add this one" : "Choose this one") : "&nbsp;";
+      return '<article class="px-col' + (is ? " is-chosen" : "") + (o.pick ? " is-pick" : "") + '"' + (o.pick ? ' data-v="' + c.v + '"' + (o.group ? ' data-g="' + o.group + '"' : "") + ' tabindex="0" role="button" aria-pressed="' + is + '" aria-label="' + (is ? (o.multi ? "Remove from my quote: " : "Your choice: ") : (o.multi ? "Add to my quote: " : "Choose ")) + esc(c.name) + '"' : "") + '><header><span class="px-col__tag">' + tag + "</span><h3>" + esc(c.short) + "<small>" + esc(o.word || "collection") + "</small></h3>" +
         (c.sub ? '<p class="px-col__sub">' + esc(c.sub) + "</p>" : "") + priceOf(c, i, is) + "</header><ul>" +
         rows.map(function (r) {
           var on = r.on ? !!r.on[i] : true, text = r.t ? r.t[i] : r.k;
@@ -94,7 +95,7 @@
   /* ---------- photography collections ----------
      Their own comparison, under the film collections, on every quote (website quotation, planner quotation, custom quotes): a few collections
      (two by default) with a price, a description, what each one includes, and, in custom quotes, their own travel costs. The client picks one,
-     or "No photography", and the total follows. The website's collections are written by the studio in the back office (Settings), so the
+     several (e.g. both), or "No photography", and the total follows. A choice is written "ph1,ph2" (the ids, in the order of the collections; "" = none). The website's collections are written by the studio in the back office (Settings), so the
      configurators receive them from the database (CQ.setPhotoCatalog); until every one of them has a price, the website does not offer photography. */
   var PH_MAX = 3;
   var PHOTO_ROWS = ["Hours of presence", "Number of days", "Photographers", "Edited photographs delivered", "Album", "Online gallery", "Delivery time"];
@@ -104,7 +105,21 @@
       packages: [{ id: "ph1", name: "Photography I", sub: "", price: 0, rate: 10, travel: travelOf() }, { id: "ph2", name: "Photography II", sub: "", price: 0, rate: 10, travel: travelOf() }],
       features: PHOTO_ROWS.map(function (k) { return { k: k, on: [1, 1], d: ["", ""] }; }) };
   }
-  /* whatever comes in (a form, the database) -> a safe photography block; chosen = "" means no photography */
+  /* a photography choice (one id, several "ph1,ph2", or a list) -> the ids that exist, in the order of the collections, joined by commas ("" = none) */
+  function photoKey(P, v) {
+    var want = (Array.isArray(v) ? v : String(v == null ? "" : v).split(",")).map(function (x) { return String(x).trim(); });
+    return P && P.packages ? P.packages.filter(function (k) { return want.indexOf(k.id) > -1; }).map(function (k) { return k.id; }).join(",") : "";
+  }
+  /* the collections a choice names */
+  var photoList = function (P, v) { var ids = photoKey(P, v).split(","); return P && P.packages ? P.packages.filter(function (k) { return ids.indexOf(k.id) > -1; }) : []; };
+  /* a click on a collection: added, or removed if it was there; "" or "0" (the "No photography" card) = none */
+  function photoToggle(P, cur, v) {
+    if (!v || v === "0") return "";
+    var ids = photoKey(P, cur).split(",").filter(Boolean), i = ids.indexOf(v);
+    if (i > -1) ids.splice(i, 1); else ids.push(v);
+    return photoKey(P, ids);
+  }
+  /* whatever comes in (a form, the database) -> a safe photography block; chosen = the collections in the quote ("ph1,ph2"; "" means no photography) */
   function photoClean(raw) {
     var r = raw && typeof raw === "object" ? raw : null;
     if (!r) return photoBlank(false);
@@ -117,7 +132,7 @@
     });
     if (!p.packages.length) { var b = photoBlank(p.on); b.title = p.title; return b; }
     var n = p.packages.length;
-    p.chosen = pkgById(p.packages, String(r.chosen || "")) ? String(r.chosen) : "";
+    p.chosen = photoKey(p, r.chosen);
     p.features = (Array.isArray(r.features) ? r.features : []).slice(0, 16).map(function (f) {
       f = f || {}; var on = [], dd = [];
       for (var i = 0; i < n; i++) { on.push(f.on && f.on[i] ? 1 : 0); dd.push(clip(f.d && f.d[i], 120)); }
@@ -136,6 +151,8 @@
   /* the website offers photography once it is switched on and every collection has a price */
   var photoReady = function () { return PHOTO.on && PHOTO.packages.length > 0 && PHOTO.packages.every(function (k) { return k.price > 0; }); };
   var photoById = function (id) { return id && photoReady() ? pkgById(PHOTO.packages, id) : null; };
+  /* the website's collections a couple's answer names (a.photo: "ph1,ph2", "0" = none, null = not answered) */
+  var webPhotos = function (v) { return photoReady() ? photoList(PHOTO, v) : []; };
   /* the choices of the configurators' photography step: the collections, then "No photography" */
   function photoOpts() {
     return photoReady() ? PHOTO.packages.map(function (k) { return { v: k.id, name: k.name, sub: k.sub, price: k.price }; }).concat([{ v: "0", label: "No photography, thank you", skip: true }]) : [];
@@ -148,22 +165,23 @@
       '<p class="px-col__sub">Only the film collection above. You can add photography at any time.</p></header></article>';
   }
   function photoSectionHTML(title, cards, ncols, o) {
+    var many = ncols - 1 === 2 ? "both" : "several";
     return '<section class="px-compare px-compare--photo' + (o.cfg ? " px-compare--cfg" : "") + '"' + (o.id ? ' id="' + o.id + '"' : "") + '><div class="px-wrap px-wrap--col"><p class="kicker">What each collection includes</p><h2 class="px-h2">' + emLast(title) + "</h2>" +
-      (o.pick ? '<p class="px-ups__p">Choose the photography collection you prefer, or none: your total follows.</p>' : "") + '</div><div class="px-cols px-cols--' + ncols + '">' + cards + "</div></section>";
+      (o.pick ? '<p class="px-ups__p">Choose one photography collection, ' + many + ', or none: click a collection to add it or remove it, your total follows.</p>' : "") + '</div><div class="px-cols px-cols--' + ncols + '">' + cards + "</div></section>";
   }
-  /* the website's photography collections side by side (configurators: pick one, or none, and the total follows) */
+  /* the website's photography collections side by side (configurators: add one or several, or none, and the total follows) */
   function photoCompareSection(a, o) {
     o = o || {};
     if (!photoReady()) return "";
-    var base = o.pick ? total(a) : 0, cur = photoById(a && a.photo) ? a.photo : "";
+    var base = o.pick ? total(a) : 0, curK = photoKey(PHOTO, a && a.photo), cur = curK ? curK.split(",") : [];
     var cols = PHOTO.packages.map(function (k) { return { v: k.id, short: k.name, name: k.name, sub: k.sub, price: up(k.price, "f", a) }; });
-    var cards = cardsHTML(cols, photoRows(PHOTO), cur, { word: "photography", pick: !!o.pick, group: "photo" }, function (c, i, is) {
+    var cards = cardsHTML(cols, photoRows(PHOTO), cur, { word: "photography", pick: !!o.pick, group: "photo", multi: true }, function (c, i, is) {
       var b1 = '<p class="px-col__price px-col__price--base"><strong>' + eur(c.price) + "</strong></p>";
       if (!o.pick) return b1;
-      var t = total(Object.assign({}, a, { photo: c.v })), d = t - base;
+      var t = total(Object.assign({}, a, { photo: photoToggle(PHOTO, curK, c.v) || "0" })), d = t - base;
       return b1 + '<p class="px-col__price">Your total <strong>' + eur(t) + "</strong>" + (is ? "" : "<span>" + (d > 0 ? "+" : "−") + eur(Math.abs(d)) + "</span>") + "</p>";
     });
-    return photoSectionHTML(PHOTO.title, cards + noPhotoCard(!cur, !!o.pick), cols.length + 1, { id: o.id, pick: o.pick, cfg: o.pick });
+    return photoSectionHTML(PHOTO.title, cards + noPhotoCard(!cur.length, !!o.pick), cols.length + 1, { id: o.id, pick: o.pick, cfg: o.pick });
   }
 
   /* ---------- custom quotes (back office > Tools) ----------
@@ -361,21 +379,20 @@
   function customTravel(d) {
     var t = d.travel || {}, p = pkgById(d.packages, d.chosen) || d.packages[0], x = (p && p.travel) || t;
     var o = { show: t.show !== false, tbc: !!t.tbc, priced: !!t.priced, flight: +x.flight || 0, stay: +x.stay || 0, local: +x.local || 0, amount: +x.amount || 0 };
-    /* the photography collection picked brings its own crew, so its own travel costs are added */
-    var ph = chosenPhoto(d), y = (ph && ph.travel) || {};
-    o.flight += +y.flight || 0; o.stay += +y.stay || 0; o.local += +y.local || 0; o.amount += +y.amount || 0;
+    /* each photography collection picked brings its own crew, so its own travel costs are added */
+    chosenPhotos(d).forEach(function (ph) { var y = ph.travel || {}; o.flight += +y.flight || 0; o.stay += +y.stay || 0; o.local += +y.local || 0; o.amount += +y.amount || 0; });
     if (o.priced) { o.tbc = false; o.amount = o.flight + o.stay + o.local; }
     return o;
   }
-  /* the photography collection picked in a custom quote (null: no photography, or the photography section is not shown) */
-  var chosenPhoto = function (d) { return d && d.photo && d.photo.on ? pkgById(d.photo.packages, d.photo.chosen) : null; };
+  /* the photography collections picked in a custom quote ([]: no photography, or the photography section is not shown) */
+  var chosenPhotos = function (d) { return d && d.photo && d.photo.on ? photoList(d.photo, d.photo.chosen) : []; };
   function customLines(d) {
     d = customRated(d);
-    var L = [], p = pkgById(d.packages, d.chosen) || d.packages[0], t = customTravel(d), ph = chosenPhoto(d);
+    var L = [], p = pkgById(d.packages, d.chosen) || d.packages[0], t = customTravel(d);
     if (p) L.push({ key: "package", label: (d.kind ? d.kind + " · " : "") + p.name, sub: p.sub, price: p.price });
     var xi = d.packages.indexOf(p), xp = d.extra && d.extra.on && xi > -1 ? d.extra.prices[xi] : 0;
     if (xp > 0) L.push({ key: "line", label: d.extra.label, sub: d.extra.sub, price: xp });   // the package-dependent extra is added by itself
-    if (ph) L.push({ key: "photo", label: "Photography · " + ph.name, sub: ph.sub, price: ph.price });
+    chosenPhotos(d).forEach(function (ph) { L.push({ key: "photo", label: "Photography · " + ph.name, sub: ph.sub, price: ph.price }); });
     d.lines.forEach(function (l) {
       if (l.xor && lineAmt(l) === 0) return;   // an included alternative (e.g. "You can share everything"): nothing to list
       /* a featured upgrade has its description on its card: the summary row stays short */
@@ -407,14 +424,14 @@
     var w = String((d && d.word) || "collection").trim() || "collection", one = d && d.packages && d.packages.length === 1;
     return "Film " + (one || /s$/i.test(w) ? w : w + "s");
   }
-  /* the photography collections of a custom quote, under the film comparison: one card each, then "No photography"; the client picks one (pick: true) */
+  /* the photography collections of a custom quote, under the film comparison: one card each, then "No photography"; the client adds one or several (pick: true) */
   function customPhotoCompare(d, o) {
     o = o || {};
     if (!d || !d.photo || !d.photo.on || !d.photo.packages.length) return "";
-    var r = customRated(d), P = r.photo, cur = chosenPhoto(r) ? P.chosen : "";
+    var r = customRated(d), P = r.photo, cur = chosenPhotos(r).map(function (k) { return k.id; });
     var cols = P.packages.map(function (k) { return { v: k.id, short: k.name, name: k.name, sub: k.sub, price: k.price }; });
-    var cards = cardsHTML(cols, photoRows(P), cur, { word: "photography", pick: !!o.pick, group: "photo" }, function (c) { return c.price > 0 ? '<p class="px-col__price px-col__price--base"><strong>' + eur(c.price) + "</strong></p>" : ""; });
-    return photoSectionHTML(P.title, cards + noPhotoCard(!cur, !!o.pick), cols.length + 1, { id: o.id, pick: o.pick });
+    var cards = cardsHTML(cols, photoRows(P), cur, { word: "photography", pick: !!o.pick, group: "photo", multi: true }, function (c) { return c.price > 0 ? '<p class="px-col__price px-col__price--base"><strong>' + eur(c.price) + "</strong></p>" : ""; });
+    return photoSectionHTML(P.title, cards + noPhotoCard(!cur.length, !!o.pick), cols.length + 1, { id: o.id, pick: o.pick });
   }
   /* the line under the comparison: "Extra as per ..." with what each package pays on top, the chosen one in yellow */
   function customExtraBand(d) {
@@ -443,10 +460,14 @@
   /* the selection the studio saved: its package and the upgrades that count in its total */
   function customSelOf(d) {
     var days = {}; d.lines.forEach(function (l, i) { if (l.days) days[i] = l.qty; });
-    return { chosen: d.chosen, ups: customUpIdx(d).filter(function (i) { return d.lines[i].on; }), days: days, photo: chosenPhoto(d) ? d.photo.chosen : "" };
+    return { chosen: d.chosen, ups: customUpIdx(d).filter(function (i) { return d.lines[i].on; }), days: days, photo: chosenPhotos(d).map(function (k) { return k.id; }).join(",") };
   }
-  /* a photography choice that exists in this quote ("" = no photography), else undefined */
-  var photoSel = function (d, v) { return typeof v === "string" && d.photo && d.photo.on && (v === "" || pkgById(d.photo.packages, v)) ? v : undefined; };
+  /* a photography choice ("ph1,ph2", "" = no photography) whose collections all exist in this quote, written in their order; else undefined */
+  var photoSel = function (d, v) {
+    if (!(d.photo && d.photo.on) || (typeof v !== "string" && !Array.isArray(v))) return undefined;
+    var want = (Array.isArray(v) ? v : v.split(",")).filter(Boolean), k = photoKey(d.photo, want);
+    return k.split(",").filter(Boolean).length === want.length ? k : undefined;
+  };
   /* a selection as it comes back from the database (or from an older page) -> chosen package, upgrades, and a number of days (1 to 5) for every line sold per day */
   function customSelNorm(d, sel) {
     var base = customSelOf(d), s = sel && typeof sel === "object" ? sel : {}, okUps = customUpIdx(d), dy = s.days && typeof s.days === "object" ? s.days : {}, days = {};
@@ -490,13 +511,13 @@
     add({ name: "Content creator, same day edit", sub: CREATOR[1].sub, price: sc(pr(CREATOR[1].price, "k")), on: a.creator === "1", group: "further", rate: MARKUP.k });
     PRIVACY.forEach(function (x) { add({ name: x.label, price: x.price ? sc(pr(x.price, "p")) : 0, on: (a.privacy || "A") === x.v, group: "privacy", xor: "privacy", rate: MARKUP.p }); });
     /* the package carries the rounding leftovers, so the total is exactly the one the couple has */
-    /* the website's photography collections (prices as the couple reads them), the couple's one picked; no travel of their own yet (the quote's travel is in the collections) */
+    /* the website's photography collections (prices as the couple reads them), the couple's ones picked; no travel of their own yet (the quote's travel is in the collections) */
     var ph = null, phPrice = 0;
     if (photoReady()) {
       ph = JSON.parse(JSON.stringify(PHOTO)); ph.on = true;
       ph.packages.forEach(function (k) { k.price = sc(pr(k.price, "f")); k.rate = MARKUP.f; });
-      ph.chosen = pkgById(ph.packages, a.photo) ? a.photo : "";
-      if (ph.chosen) phPrice = pkgById(ph.packages, ph.chosen).price;
+      ph.chosen = photoKey(ph, a.photo);
+      phPrice = photoList(ph, ph.chosen).reduce(function (s, k) { return s + k.price; }, 0);
     }
     var chosen = cur ? cur.v : pkgs[0].id, pk = pkgs.filter(function (k) { return k.id === chosen; })[0];
     pk.price = Math.max(0, target - phPrice - L.reduce(function (s, l) { return l.on ? s + l.price * (l.days ? l.qty : 1) : s; }, 0));
@@ -657,7 +678,7 @@
 
   /* ---------- the couple's answers ---------- */
   function blank() {
-    return { welcome: null, wedding: null, photo: null, team: [], brunch: null, options: {}, creator: null, privacy: "A",   // photo: a photography collection, "0" = none, null = not answered
+    return { welcome: null, wedding: null, photo: null, team: [], brunch: null, options: {}, creator: null, privacy: "A",   // photo: the photography collections ("ph1" or "ph1,ph2"), "0" = none, null = not answered
              names: "", email: "", date: "", place: "", venue: "", role: "couple", planner: "", nonce: "", mk: "" };
   }
 
@@ -665,7 +686,7 @@
   function lines(a) {
     var L = [], x;
     if ((x = by(COLLECTIONS, a.wedding))) L.push({ key: "wedding", label: "Wedding day · " + x.name, price: up(x.price, "c", a), from: true });
-    if ((x = photoById(a.photo))) L.push({ key: "photo", label: "Photography · " + x.name, price: up(x.price, "f", a) });
+    webPhotos(a.photo).forEach(function (k) { L.push({ key: "photo", label: "Photography · " + k.name, price: up(k.price, "f", a) }); });
     (a.team || []).forEach(function (id) { var t = by(TEAM, id); if (t) L.push({ key: "team", label: t.name + (t.sub ? " · " + t.sub : ""), price: t.price }); });
     L.push({ key: "travel", label: "Travel / accommodation \u00B7 " + TRAVEL_TBC, price: 0, tbc: true });
     /* No percentage is ever written on a line: planners often forward their quote to the couple. */
@@ -696,7 +717,7 @@
     a.welcome = by(EVENT_HOURS, raw.w) ? raw.w : null;
     a.wedding = by(COLLECTIONS, raw.c) ? raw.c : null;
     /* the photography collections come from the database and may not be known yet: any well-formed code is kept, and only a known one is ever priced */
-    a.photo = raw.f === "0" ? "0" : (typeof raw.f === "string" && /^[a-z0-9]{1,12}$/.test(raw.f) ? raw.f : null);
+    a.photo = raw.f === "0" ? "0" : (typeof raw.f === "string" && /^[a-z0-9]{1,12}(,[a-z0-9]{1,12}){0,3}$/.test(raw.f) ? raw.f : null);   // one collection, or several ("ph1,ph2")
     a.team = (Array.isArray(raw.x) ? raw.x : []).filter(function (v, i, r) { return by(TEAM, v) && r.indexOf(v) === i; });
     a.brunch = by(EVENT_HOURS, raw.b) ? raw.b : null;
     a.options = {};
@@ -1021,7 +1042,7 @@
   PHOTO = photoBlank(false);
   w.CQ = {
     EMAIL: EMAIL, WHATSAPP: WHATSAPP,
-    PH_MAX: PH_MAX, photoBlank: photoBlank, photoClean: photoClean, setPhotoCatalog: setPhotoCatalog, photoCatalog: photoCatalog, photoReady: photoReady, photoById: photoById, photoOpts: photoOpts,
+    PH_MAX: PH_MAX, photoBlank: photoBlank, photoClean: photoClean, setPhotoCatalog: setPhotoCatalog, photoCatalog: photoCatalog, photoReady: photoReady, photoById: photoById, photoOpts: photoOpts, photoKey: photoKey, photoList: photoList, photoToggle: photoToggle, webPhotos: webPhotos,
     photoCompareSection: photoCompareSection, customPhotoCompare: customPhotoCompare, filmTitle: filmTitle,
     eur: eur, esc: esc, clip: clip,
     fmtDate: fmtDate, calendarLink: calendarLink, todayISO: todayISO, ISO: ISO, EVENT_HOURS: EVENT_HOURS, TRAVEL_TBC: TRAVEL_TBC, TRAVEL_PARTS: TRAVEL_PARTS, travelPartsOf: travelPartsOf, travelNote: travelNote, COLLECTIONS: COLLECTIONS, TEAM: TEAM, OPTIONS: OPTIONS, CREATOR: CREATOR, PRIVACY: PRIVACY,

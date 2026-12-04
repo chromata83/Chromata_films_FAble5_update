@@ -55,9 +55,9 @@
       (MK ? '<p class="hint"><strong>Wedding planner rates</strong> (quote made on the planner page): +10% on the wedding day, welcome event and brunch, +5% on options, content creator and privacy. The prices below already include them.</p>' : "") +
       '<div class="qe-grid"><div class="qe-form">' +
         '<label class="fld"><span>Wedding day collection</span><select id="qeColl">' + opts(Q.COLLECTIONS, a.wedding || "", "Choose a collection", "c") + "</select></label>" +
-        /* photography: the collections written in Settings (the couple can still switch on their page) */
-        (Q.photoReady() ? '<label class="fld"><span>Photography collection</span><select id="qePhoto"><option value="0">No photography</option>' +
-          Q.photoCatalog().packages.map(function (k) { return '<option value="' + k.id + '"' + (a.photo === k.id ? " selected" : "") + ">" + esc(k.name) + " · " + eur(pr(k.price, "f")) + "</option>"; }).join("") + "</select></label>"
+        /* photography: the collections written in Settings, one, several or none (the couple can still add or remove them on their page) */
+        (Q.photoReady() ? '<div class="fld" id="qePhoto"><span>Photography collections <small>(tick one, several or none)</small></span>' +
+          Q.photoCatalog().packages.map(function (k) { return '<label class="qe-chk"><input type="checkbox" data-qeph="' + k.id + '"' + (Q.photoKey(Q.photoCatalog(), a.photo).split(",").indexOf(k.id) > -1 ? " checked" : "") + "> " + esc(k.name) + " · " + eur(pr(k.price, "f")) + "</label>"; }).join("") + "</div>"
           : '<p class="hint" style="margin:-4px 0 10px">Photography collections: write them in Settings to offer them in website quotes.</p>') +
         '<div class="fld"><span>Team</span>' + team + "</div>" +
         '<div class="grid2"><label class="fld"><span>Welcome event</span>' + hours("qeWelcome", a.welcome) + '</label><label class="fld"><span>Brunch / farewell party</span>' + hours("qeBrunch", a.brunch) + "</label></div>" +
@@ -80,7 +80,7 @@
   function read() {
     var a = Q.blank(); a.mk = MK;
     a.wedding = $("#qeColl").value || null;
-    a.photo = $("#qePhoto") ? $("#qePhoto").value : null;
+    a.photo = $("#qePhoto") ? Q.photoKey(Q.photoCatalog(), $$("#qe [data-qeph]").filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute("data-qeph"); })) || "0" : null;
     a.team = $$("#qe [data-team]").filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute("data-team"); });
     a.welcome = $("#qeWelcome").value; a.brunch = $("#qeBrunch").value;
     $$("#qe [data-opt]").forEach(function (c) {
@@ -149,12 +149,15 @@
   function save(p) {
     var r = read(), q = r.quote, a = r.a;
     if (!a.wedding) { toast("Choose a collection first", true); return; }
-    var coll = Q.by(Q.COLLECTIONS, a.wedding), ph = Q.photoById(a.photo);
+    var coll = Q.by(Q.COLLECTIONS, a.wedding), ph = Q.webPhotos(a.photo);
     var contracts = S.contracts.filter(function (c) { return c.project_id === p.id && (c.status === "sent" || c.status === "signed"); });
     if (contracts.length && !confirm("A contract was already " + (contracts.some(function (c) { return c.status === "signed"; }) ? "signed" : "sent") + " for this project. It keeps its own amount (" + C.money(contracts[0].amount) + "); only the quote changes. Save anyway?")) return;
     var d = $("#qeIssued").value;
     var row = { id: p.id, quote_sel: Q.selection(a), quote_lines: q.rows, quote_commission: q.commission > 0 ? q.commission : null, travel_fees: q.travel, total: q.total,
-      collection: coll ? coll.name + (ph ? " + Photography · " + ph.name : "") : p.collection, quote_verified: true };
+      collection: coll ? coll.name + ph.map(function (k) { return " + Photography · " + k.name; }).join("") : p.collection, quote_verified: true };
+    /* an expired quote is locked on the couple's page (no change, no sending, no signing): saving an update issues it again today */
+    var reissued = false;
+    if (p.quote_ref && /^\d{4}-\d{2}-\d{2}$/.test(d) && Q.validUntil(d) < iso(new Date())) { d = iso(new Date()); reissued = true; }
     if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d !== issuedISO(p)) row.quote_issued_at = d + "T12:00:00Z";
     else if (!p.quote_issued_at) row.quote_issued_at = p.quote_sent_at || p.created_at || (d + "T12:00:00Z");
     if (!p.quote_ref) {
@@ -168,7 +171,7 @@
     }
     var btn = $("#qeSave"); btn.disabled = true;
     api.saveProject(row).then(A.reload).then(function () {
-      toast(p.quote_ref ? "Quote saved: the couple’s link is up to date" : "Quote saved: the couple’s link is ready (Copy proposal link)");
+      toast(p.quote_ref ? "Quote saved: the couple’s link is up to date" + (reissued ? " (it had expired: issued again today, valid 14 days)" : "") : "Quote saved: the couple’s link is ready (Copy proposal link)");
       A.render();
     }).catch(function (e) {
       btn.disabled = false;

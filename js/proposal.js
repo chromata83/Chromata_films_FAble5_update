@@ -37,6 +37,8 @@
         /* no custom definition: the website quote is shown as its own list of choices (collections, extra hands, options, go further, privacy) the client can tick or untick,
            built from the choices in the link and, once the studio has edited the quote, from its lines */
         if (st.photo_catalog) Q.setPhotoCatalog(st.photo_catalog);   // the website's photography collections (written by the studio in the back office)
+        /* the choices of the studio's version (edited in the back office: another collection, photography...) replace the ones the link carries */
+        if (st.sel && typeof st.sel === "object" && st.sel.c) { var S0 = Q.fromSel(st.sel); ["welcome", "wedding", "photo", "team", "brunch", "options", "creator", "privacy", "mk"].forEach(function (k) { A0[k] = S0[k]; }); }
         if (!st.custom) { start({ answers: A0, id: P.id, ts: ts }, Q.customClean(Q.webToCustom(A0, st.lines)), st); return; }
         var d = Q.customClean(st.custom);
         var a = Q.blank();
@@ -64,7 +66,7 @@
     var A = P.answers;
     /* a custom quote starts from the studio's saved definition, the website quotation from the couple's own choices */
     /* a custom quote is interactive: the client picks a package and video upgrades, the total follows, and "Save and send for review" sends the choice to the studio */
-    var snapOf = function (s) { return { chosen: s.chosen, ups: s.ups.slice(), days: Object.assign({}, s.days), photo: s.photo || "" }; };   // chosen package, upgrades, the number of days of the lines sold per day, and the photography collection ("" = none)
+    var snapOf = function (s) { return { chosen: s.chosen, ups: s.ups.slice(), days: Object.assign({}, s.days), photo: s.photo || "" }; };   // chosen package, upgrades, the number of days of the lines sold per day, and the photography collections ("ph1,ph2"; "" = none)
     var base = C ? Q.customSelOf(C) : null, sel = base ? snapOf(base) : null, sent = null, signOK = false, locked = false;
     if (C && st0 && st0.selection && typeof st0.selection === "object") {
       var cs = Q.customSelNorm(C, st0.selection);
@@ -259,7 +261,7 @@
       fd.append("name", email || A.names); if (email) fd.append("email", email);
       fd.append("Proposal", ref + " · " + A.names);
       fd.append("Package", pk ? pk.name : "");
-      if (v.photo && v.photo.on) { var pp = v.photo.packages.filter(function (k) { return k.id === sel.photo; })[0]; fd.append("Photography", pp ? pp.name : "No photography"); }
+      if (v.photo && v.photo.on) { var pp = Q.photoList(v.photo, sel.photo); fd.append("Photography", pp.length ? pp.map(function (k) { return k.name; }).join(" + ") : "No photography"); }
       fd.append("Video upgrades", ups.length ? ups.join(", ") : "None");
       fd.append("Total", eur(model.total));
       if (res && res.project) fd.append("Back office", location.origin + location.pathname.replace(/[^/]*$/, "") + "crm.html#/project/" + res.project);
@@ -270,9 +272,9 @@
         if (locked || !e.target.closest) return;
         var col = e.target.closest(".px-col.is-pick");
         if (col) {
-          /* a film collection, or a photography collection ("" = no photography): the other choice stays as it is */
+          /* a film collection (one), or a photography collection: added, or removed if it was there; the "No photography" card ("") removes them all */
           var g = col.getAttribute("data-g") === "photo" ? "photo" : "", v = col.getAttribute("data-v") || "";
-          if (g) sel.photo = v; else sel.chosen = v;
+          if (g) sel.photo = Q.photoToggle(C.photo, sel.photo, v); else sel.chosen = v;
           drawCompare(); refresh();
           var nc = document.querySelector('.px-col.is-pick[data-v="' + v + '"]' + (g ? '[data-g="photo"]' : ":not([data-g])")); if (nc && nc.focus) nc.focus({ preventScroll: true });
           return;

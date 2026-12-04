@@ -294,7 +294,7 @@ $$;
 
 create or replace function public.quote_total(sel jsonb, tbl jsonb) returns numeric
 language plpgsql immutable as $$
-declare t numeric := 0; k text; q int; o jsonb; mk jsonb := case when sel ->> 'm' = 'wp' then tbl -> 'mk' end;
+declare t numeric := 0; k text; q int; o jsonb; mk jsonb := case when sel ->> 'm' = 'wp' then tbl -> 'mk' end; ph text;
   wp_w numeric := coalesce((tbl -> 'w' ->> (sel ->> 'w'))::numeric, 0);
   wp_b numeric := coalesce((tbl -> 'b' ->> (sel ->> 'b'))::numeric, 0);
   -- with the Premium or Ultimate collection AND both extra days (welcome event + brunch) the planner's +10% is waived on those two lines
@@ -302,8 +302,12 @@ declare t numeric := 0; k text; q int; o jsonb; mk jsonb := case when sel ->> 'm
 begin
   -- +10% wedding day, welcome event, brunch; +5% options (not extra hours), content creator, privacy; extra team and extra hours: no change
   t := t + public.qt_up(coalesce((tbl -> 'c' ->> (sel ->> 'c'))::numeric, 0), mk, 'c');
-  -- the photography collection (written by the studio in Settings, copied into the price list by the back office); "0" or nothing = no photography
-  t := t + public.qt_up(coalesce((tbl -> 'f' ->> (sel ->> 'f'))::numeric, 0), mk, 'f');
+  -- the photography collections (written by the studio in Settings, copied into the price list by the back office): one or several, "ph1,ph2"; "0" or nothing = no photography
+  if jsonb_typeof(sel -> 'f') = 'string' then
+    for ph in select distinct x from unnest(string_to_array(sel ->> 'f', ',')) x loop
+      t := t + public.qt_up(coalesce((tbl -> 'f' ->> ph)::numeric, 0), mk, 'f');
+    end loop;
+  end if;
   t := t + public.qt_up(wp_w, case when waive then null else mk end, 'w');
   t := t + public.qt_up(wp_b, case when waive then null else mk end, 'b');
   t := t + public.qt_up(coalesce((tbl -> 'k' ->> (sel ->> 'k'))::numeric, 0), mk, 'k');
@@ -331,7 +335,7 @@ create or replace function public.submit_quote(
 language plpgsql security definer set search_path = public as $$
 declare
   tbl jsonb; d date; tot numeric; coll text; sc text; cid uuid; pr public.projects;
-  planner boolean; names text; v_email text; place text; v_venue text; cname text; url text; recap text; note text; verified boolean := false;
+  planner boolean; names text; v_email text; place text; v_venue text; cname text; url text; recap text; note text; verified boolean := false; ph text;
 begin
   if coalesce(p_ref, '') !~ '^[a-z0-9]{10,16}$' then raise exception 'Invalid reference'; end if;
   names := left(trim(coalesce(p_names, '')), 160);
@@ -361,10 +365,12 @@ begin
   if tbl is not null then
     if coalesce(tbl -> 'c' ->> sc, '') = '' then raise exception 'Invalid selection'; end if;
     coll := tbl -> 'n' ->> sc;
-    -- a photography collection: it must be one the website offers; its name follows the film collection's
-    if coalesce(p_sel ->> 'f', '0') <> '0' then
-      if coalesce(tbl -> 'f' ->> (p_sel ->> 'f'), '') = '' then raise exception 'Invalid selection'; end if;
-      coll := coll || ' + Photography · ' || coalesce(tbl -> 'fn' ->> (p_sel ->> 'f'), p_sel ->> 'f');
+    -- the photography collections (one or several, "ph1,ph2"): each must be one the website offers; their names follow the film collection's
+    if coalesce(p_sel ->> 'f', '0') not in ('0', '') then
+      foreach ph in array string_to_array(p_sel ->> 'f', ',') loop
+        if coalesce(tbl -> 'f' ->> ph, '') = '' then raise exception 'Invalid selection'; end if;
+        coll := coll || ' + Photography · ' || coalesce(tbl -> 'fn' ->> ph, ph);
+      end loop;
     end if;
     if p_sel ->> 'm' = 'wp' and (tbl -> 'mk' is null or tbl -> 'mk' -> 'ev' is null) then
       -- planner quote but the stored price list does not know the planner rates yet (open the back office once): keep the browser's total, unverified
@@ -528,14 +534,15 @@ begin
   if pr.client_selection_at is not null and pr.client_selection_at > now() - interval '3 seconds' then raise exception 'Please wait a moment and try again'; end if;
   if jsonb_typeof(p_sel) is distinct from 'object' then raise exception 'Invalid selection'; end if;
   chosen := p_sel ->> 'chosen';
-  photo := coalesce(p_sel ->> 'photo', '');   -- the photography collection picked ('' = no photography)
+  photo := coalesce(p_sel ->> 'photo', '');   -- the photography collections picked: one or several, 'ph1,ph2' ('' = no photography)
   if pr.quote_custom is not null then
     if not exists (select 1 from jsonb_array_elements(coalesce(pr.quote_custom -> 'packages', '[]'::jsonb)) k where k ->> 'id' = chosen) then raise exception 'Unknown package'; end if;
-    if photo <> '' and not exists (select 1 from jsonb_array_elements(coalesce(pr.quote_custom -> 'photo' -> 'packages', '[]'::jsonb)) k where k ->> 'id' = photo) then raise exception 'Unknown photography collection'; end if;
+    if photo <> '' and exists (select 1 from unnest(string_to_array(photo, ',')) x
+        where not exists (select 1 from jsonb_array_elements(coalesce(pr.quote_custom -> 'photo' -> 'packages', '[]'::jsonb)) k where k ->> 'id' = x)) then raise exception 'Unknown photography collection'; end if;
     n := jsonb_array_length(coalesce(pr.quote_custom -> 'lines', '[]'::jsonb));
   else
     if chosen not in ('classic', 'premium', 'ultimate') then raise exception 'Unknown package'; end if;
-    if photo !~ '^[a-z0-9]{0,12}$' then raise exception 'Unknown photography collection'; end if;
+    if photo !~ '^([a-z0-9]{1,12}(,[a-z0-9]{1,12}){0,3})?$' then raise exception 'Unknown photography collection'; end if;
     n := 40;
   end if;
   if jsonb_typeof(p_sel -> 'ups') = 'array' and jsonb_array_length(p_sel -> 'ups') <= 60 then
@@ -583,6 +590,8 @@ language sql stable security definer set search_path = public as $$
       'selection', p.client_selection,
       -- website quote: the photography collections the website offers (Settings), so the page can show them and let the client switch
       'photo_catalog', case when p.quote_custom is null then public.quote_catalog() end,
+      -- website quote: the choices the studio's version holds (collection, photography, options...; no price, no commission), so the page shows the studio's choices, not only the link's
+      'sel', case when p.quote_custom is null then p.quote_sel end,
       'issued', to_char(d.issued, 'YYYY-MM-DD'), 'valid_until', to_char(d.issued + 14, 'YYYY-MM-DD'), 'expired', current_date > d.issued + 14,
       'gate', coalesce((select value from public.settings where key = 'quote_gate'), '1') <> '0',
       'validated', coalesce((select value from public.settings where key = 'online_signing'), '1') <> '0'

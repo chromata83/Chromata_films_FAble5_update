@@ -123,7 +123,7 @@
   var phNewId = function (P) { var n = 1; while (P.packages.some(function (k) { return k.id === "ph" + n; })) n++; return "ph" + n; };
   function phEditorHTML(P, o) {
     o = o || {};
-    var n = P.packages.length, max = Q.PH_MAX;
+    var n = P.packages.length, max = Q.PH_MAX, picked = Q.photoKey(P, P.chosen).split(",");
     var money = function (path, label, v) { return '<label class="fld"><span>' + label + ' (€)</span><input type="number" min="0" step="any" data-ph="' + path + '" value="' + (v || "") + '" placeholder="0"></label>'; };
     var travel = function (k, i) {
       if (!o.travel || o.mode === "tbc") return "";
@@ -139,8 +139,9 @@
       return '<label class="fld"><span>Planner rate <small>(private)</small></span><select data-ph="packages.' + i + '.rate">' + list.map(function (r) { return '<option value="' + r + '"' + (r === +k.rate ? " selected" : "") + ">+" + r + "%</option>"; }).join("") + "</select></label>";
     };
     var cards = P.packages.map(function (k, i) {
-      return '<div class="qb-pkg' + (o.chosen && P.chosen === k.id ? " on" : "") + '">' +
-        (o.chosen ? '<label class="qe-chk"><input type="radio" name="qbPhChosen" data-phchosen="' + k.id + '"' + (P.chosen === k.id ? " checked" : "") + "> <strong>For this client</strong> <small>(the photography in the quote, shown in yellow)</small></label>" : "") +
+      var inQ = picked.indexOf(k.id) > -1;
+      return '<div class="qb-pkg' + (o.chosen && inQ ? " on" : "") + '">' +
+        (o.chosen ? '<label class="qe-chk"><input type="checkbox" data-phchosen="' + k.id + '"' + (inQ ? " checked" : "") + "> <strong>In this client’s quote</strong> <small>(tick one, several or none; the client can still change it on their page)</small></label>" : "") +
         '<div class="grid2"><label class="fld"><span>Name</span><input type="text" data-ph="packages.' + i + '.name" maxlength="60" value="' + esc(k.name) + '"></label>' +
         money("packages." + i + ".price", "Price", k.price) + rate(k, i) + "</div>" +
         '<label class="fld"><span>Description <small>(under the name, in the comparison and on the quote line)</small></span><textarea rows="4" maxlength="2000" data-ph="packages.' + i + '.sub">' + esc(k.sub) + "</textarea></label>" +
@@ -160,7 +161,7 @@
     return '<label class="qe-chk"><input type="checkbox" data-ph="on"' + (P.on ? " checked" : "") + "> <strong>" + (o.toggle || "Show the photography collections") + "</strong></label>" +
       (P.on ? '<label class="fld" style="max-width:420px;margin:12px 0 14px"><span>Title of the section <small>(the big title above the photography cards)</small></span><input type="text" data-ph="title" maxlength="60" value="' + esc(P.title) + '"></label>' +
         '<div class="qb-pkgs">' + cards + "</div>" +
-        (o.chosen ? '<label class="qe-chk" style="margin-top:10px"><input type="radio" name="qbPhChosen" data-phchosen=""' + (P.chosen ? "" : " checked") + "> <strong>No photography for this client</strong> <small>(the client can still pick one on their page)</small></label>" : "") +
+        (o.chosen ? '<p class="hint" style="margin-top:10px">' + (P.chosen ? "In the quote: <strong>" + esc(Q.photoList(P, P.chosen).map(function (k) { return k.name; }).join(" + ")) + "</strong>." : "No photography in the quote for now (nothing ticked).") + " The client sees every collection and can add or remove them.</p>" : "") +
         '<div class="acts"><button class="btn ghost" type="button" data-phact="add"' + (n >= max ? " disabled" : "") + ">Add a photography collection</button></div>" +
         '<h3 class="qb-h3">What each photography collection includes <small>(hours of presence, number of days, album…: tick it where it is included, the small text adds the detail)</small></h3>' +
         '<div class="qb-tblwrap"><table class="qb-tbl"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>" +
@@ -168,7 +169,11 @@
   }
   /* a field of the editor changed: returns "draw" (the editor must be redrawn), "chosen", "edit" (only the summary follows) or "" (not a field of the editor) */
   function phField(P, t) {
-    if (t.hasAttribute("data-phchosen")) { P.chosen = t.getAttribute("data-phchosen"); return "chosen"; }
+    if (t.hasAttribute("data-phchosen")) {   // a collection ticked or unticked for this client (several can be)
+      var id = t.getAttribute("data-phchosen"), ids = Q.photoKey(P, P.chosen).split(",").filter(function (x) { return x && x !== id; });
+      if (t.checked) ids.push(id);
+      P.chosen = Q.photoKey(P, ids); return "chosen";
+    }
     var path = t.getAttribute("data-ph"); if (!path) return "";
     var v = t.type === "checkbox" ? t.checked : t.value;
     if (/^features\.\d+\.on\.\d+$/.test(path)) v = t.checked ? 1 : 0;
@@ -193,7 +198,7 @@
         F.forEach(function (f) { f.on.push(1); f.d.push(""); }); return true;
       case "del":
         if (K.length < 2 || !confirm("Remove the photography collection “" + K[i].name + "”? Its column disappears from the comparison.")) return false;
-        if (P.chosen === K[i].id) P.chosen = "";
+        P.chosen = Q.photoKey(P, P.chosen.split(",").filter(function (x) { return x !== K[i].id; }));
         K.splice(i, 1); F.forEach(function (f) { f.on.splice(i, 1); f.d.splice(i, 1); }); return true;
       case "left": case "right": var dd = act === "left" ? -1 : 1; move(K, i, dd); F.forEach(function (f) { move(f.on, i, dd); move(f.d, i, dd); }); return true;
       case "row-add": if (F.length >= MAX_ROWS) return false; F.push({ k: "", on: K.map(function () { return 1; }), d: K.map(function () { return ""; }) }); return true;
@@ -539,8 +544,10 @@
     return s;
   }
   /* the photography collection of a definition ("" = none), and the project's "collection" text: the film package, plus the photography */
-  var photoName = function (d) { var k = d.photo && d.photo.on ? d.photo.packages.filter(function (x) { return x.id === d.photo.chosen; })[0] : null; return k ? k.name : ""; };
-  var collectionOf = function (d, pk) { var ph = photoName(d); return pk && pk.name ? pk.name + (ph ? " + Photography · " + ph : "") : null; };
+  /* the photography collections in the quote, by name ("Essential + Signature"; "" = none) */
+  var photoNames = function (d) { return d.photo && d.photo.on ? Q.photoList(d.photo, d.photo.chosen).map(function (k) { return k.name; }) : []; };
+  var photoName = function (d) { return photoNames(d).join(" + "); };
+  var collectionOf = function (d, pk) { return pk && pk.name ? pk.name + photoNames(d).map(function (n) { return " + Photography · " + n; }).join("") : null; };
   /* ---------------- what the client sent back for review (package + video upgrades picked on the quote page) ---------------- */
   function selInfo(p) {
     if (!p || !p.client_selection || typeof p.client_selection !== "object") return null;
@@ -598,7 +605,9 @@
     if (contracts.length && !confirm("A contract was already " + (contracts.some(function (c) { return c.status === "signed"; }) ? "signed" : "sent") + " for this project. It keeps its own amount (" + C.money(contracts[0].amount) + "); only the quote changes. Save anyway?")) return;
     var row = { couple_names: names, couple_email: String(W.email).trim() || null, wedding_date: W.date || null, venue: String(W.venue).trim() || null, location: String(W.place).trim() || null,
       collection: collectionOf(d, pk), total: q.total, travel_fees: q.travel, quote_lines: q.rows, quote_custom: d, quote_verified: true };
-    var day = /^\d{4}-\d{2}-\d{2}$/.test(W.issued) ? W.issued : iso(new Date());
+    var day = /^\d{4}-\d{2}-\d{2}$/.test(W.issued) ? W.issued : iso(new Date()), reissued = false;
+    /* an expired quote is locked on the client's page (no change, no sending, no signing): saving an update issues it again today */
+    if (p && Q.validUntil(day) < iso(new Date())) { day = iso(new Date()); W.issued = day; reissued = true; }
     if (!p || day !== issuedOf(p)) row.quote_issued_at = day + "T12:00:00Z";
     if (p) row.id = p.id;
     var ref = (p && p.quote_ref) || nonce();
@@ -608,7 +617,7 @@
     var btn = $("#qbSave"); btn.disabled = true;
     api.saveProject(row).then(function (saved) {
       return A.reload().then(function () {
-        toast(p ? "Quote saved: the client’s link is up to date" : "Quote saved: the client’s link is ready");
+        toast(p ? "Quote saved: the client’s link is up to date" + (reissued ? " (it had expired: issued again today, valid 14 days)" : "") : "Quote saved: the client’s link is ready");
         var h = "#/tools/quote/" + saved.id;
         if (location.hash === h) A.render(); else location.hash = h;
       });

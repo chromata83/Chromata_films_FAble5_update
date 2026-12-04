@@ -27,9 +27,9 @@
       cut: cut("q-swan", { l: "45%", b: "-3vh", h: "36vh", rot: "-7deg", ml: "20vw", mt: "5vh", mrot: "-5deg" }),
       q: "Which collection will tell your wedding day?", note: "Starting prices. Travel and accommodation are always confirmed in your personal quote.", opts: Q.COLLECTIONS },
     /* photography: only once the studio has written its photography collections in the back office (Settings), otherwise the step is skipped */
-    { type: "single", key: "photo", chapter: "Your photography", img: Q.STEP_IMG.photo, theme: "porcelain", when: Q.photoReady,
+    { type: "multi", key: "photo", chapter: "Your photography", img: Q.STEP_IMG.photo, theme: "porcelain", when: Q.photoReady,
       cut: cut("q-camera", { l: "45%", t: "12vh", h: "40vh", rot: "6deg", ml: "22vw", mt: "4vh", mrot: "5deg" }),
-      q: "Would you like us to photograph your wedding too?", note: "Our photography collections, alongside your film. Or none at all: you can add it at any time.", opts: Q.photoOpts },
+      q: "Would you like us to photograph your wedding too?", note: "Our photography collections, alongside your film: choose one, several, or none at all. You can add it at any time.", opts: Q.photoOpts },
     { type: "multi", key: "team", chapter: "Your wedding day", img: Q.STEP_IMG.team, theme: "lemon",
       cut: cut("q-shades", { l: "45%", t: "9vh", h: "34vh", rot: "-9deg", ml: "22vw", mt: "5vh", mrot: "-8deg" }),
       q: "Would you like extra hands around you?", note: "Select as many as you like, or none at all.", opts: Q.TEAM },
@@ -101,6 +101,7 @@
   }
 
   function isSel(step, o) {
+    if (step.key === "photo") return o.v === "0" ? A.photo === "0" : Q.photoKey(Q.photoCatalog(), A.photo).split(",").indexOf(o.v) > -1;   // one collection or several; "0" = none
     if (step.type === "single") return A[step.key] === o.v;
     if (step.key === "team") return A.team.indexOf(o.v) > -1;
     return !!A.options[o.v];
@@ -228,7 +229,9 @@
   /* ---------- bindings ---------- */
   function toggleChoice(step, el) {
     var v = el.getAttribute("data-v");
-    if (step.type === "single") {
+    if (step.key === "photo") {
+      A.photo = Q.photoToggle(Q.photoCatalog(), A.photo, v) || "0";   // a collection is added or removed; "No photography" removes them all
+    } else if (step.type === "single") {
       A[step.key] = v;
     } else if (step.key === "team") {
       var i = A.team.indexOf(v); if (i > -1) A.team.splice(i, 1); else A.team.push(v);
@@ -327,7 +330,7 @@
     if (A.welcome != null) add("welcome", "Welcome event", hrs(A.welcome), A.welcome === "0" ? "—" : eur(sum(of("welcome"))));
     var c = by(Q.COLLECTIONS, A.wedding);
     if (c) add("wedding", "Wedding day", c.name, "from " + eur(c.price));
-    if (A.photo != null && Q.photoReady()) { var ph = Q.photoById(A.photo); add("photo", "Photography", ph ? ph.name : "No photography", ph ? eur(ph.price) : "—"); }
+    if (A.photo != null && Q.photoReady()) { var ph = Q.webPhotos(A.photo); add("photo", "Photography", ph.length ? ph.map(function (k) { return k.name; }).join(" + ") : "No photography", ph.length ? eur(sum(of("photo"))) : "—"); }
     if (c && maxStep > STEP_OF.team) add("team", "Extra team", A.team.length ? A.team.map(function (v) { return by(Q.TEAM, v).name; }).join(", ") : "None", A.team.length ? eur(sum(of("team"))) : "—");
     if (A.brunch != null) add("brunch", "Brunch / farewell", hrs(A.brunch), A.brunch === "0" ? "—" : eur(sum(of("brunch"))));
     if (maxStep > STEP_OF.options) { var n = Object.keys(A.options).length; add("options", "Options", n ? n + " selected" : "None", n ? eur(sum(of("option"))) : "—"); }
@@ -397,10 +400,10 @@
     cmpWrap.innerHTML = Q.compareSection(A, { pick: true, id: "qxCompare" }) + Q.photoCompareSection(A, { pick: true, id: "qxPhoto" });
     $$(".px-col.is-pick", cmpWrap).forEach(function (el) {
       var choose = function () {
-        /* a film collection, or a photography collection (the "No photography" card has no code) */
-        var ph = el.getAttribute("data-g") === "photo", v = el.getAttribute("data-v") || (ph ? "0" : "");
-        if (ph ? (A.photo || "0") === v : A.wedding === v) return;
-        if (ph) A.photo = v; else A.wedding = v;
+        /* a film collection (one), or a photography collection: added, or removed if it was there (the "No photography" card has no code: none) */
+        var ph = el.getAttribute("data-g") === "photo", v = el.getAttribute("data-v") || "";
+        if (!ph && A.wedding === v) return;
+        if (ph) A.photo = Q.photoToggle(Q.photoCatalog(), A.photo, v) || "0"; else A.wedding = v;
         sent = false; save();   // a change after sending means sending again
         var y = window.scrollY; render(false); window.scrollTo(0, y);
       };
