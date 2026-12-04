@@ -221,7 +221,9 @@
 
   function summaryHTML() {
     var L = Q.lines(A), tot = Q.total(A);
-    var rows = L.map(function (l) { return '<div class="srow"><span class="sl">' + esc(l.label) + '</span><span class="sr">' + (l.tbc ? "TBC" : eur(l.price)) + "</span></div>"; }).join("");
+    /* travel and accommodation carry an asterisk, explained under the total (Q.TRAVEL_STAR) */
+    var trv = function (l) { return l.key === "travel" || l.key === "travelpart"; }, star = L.some(trv);
+    var rows = L.map(function (l) { return '<div class="srow"><span class="sl">' + esc(l.label) + (trv(l) ? "*" : "") + '</span><span class="sr">' + (l.tbc ? "TBC" : eur(l.price)) + "</span></div>"; }).join("");
     rows += '<div class="srow grand"><span class="sl">Total investment</span><span class="sr">' + eur(tot) + "</span></div>";
     var actions;
     if (sent) {
@@ -232,7 +234,7 @@
         '<button class="btn-ghost" id="qxProposal" type="button">See my proposal</button><button class="back" id="qxRestart" type="button">Start over</button></div>';
     }
     return '<div class="kicker">Your bespoke quote</div><div class="question">' + esc(A.names || "Your experience") + '</div>' +
-      '<div class="sumcard">' + rows + "</div>" +
+      '<div class="sumcard">' + rows + "</div>" + (star ? '<p class="snote">' + esc(Q.TRAVEL_STAR) + "</p>" : "") +
       '<p class="snote">' + esc(Q.travelNote(A)) + " " + esc(Q.validityNote()) + '</p>' +
       '<p class="qx-cmp-link"><a class="sumlink" href="#qxCompare" id="qxToCompare">Compare the collections and change yours ↓</a></p>' +
       actions + '<div id="qxMsg" role="status"></div>' +

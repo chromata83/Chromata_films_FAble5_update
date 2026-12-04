@@ -96,13 +96,10 @@
        when the studio has built its own version of the quote in the back office, that version replaces it (see paint()). */
     var model = cq ? { rows: cq.rows, total: cq.total, inc: C ? C.travel.show && !C.travel.tbc : cq.travel !== null }
       : { rows: L.map(function (l) { return { l: l.label, p: l.price, t: l.tbc ? "tbc" : "" }; }), total: tot, inc: false };
-    /* travel and accommodation (priced in flights / accommodation / local expenses, or included) carry an asterisk: a solid estimate, final once the date is set and the contract signed */
-    var isTravel = function (r) { return r.t === "inc" || !!(r.k && Q.TRAVEL_PARTS.some(function (k) { return k[0] === r.k; })); };
+    /* travel and accommodation (to be confirmed, priced in flights / accommodation / local expenses, or included) carry an asterisk: a solid estimate, final once the exact dates are set and the contract signed */
+    var isTravel = function (r) { return r.t === "inc" || r.t === "tbc" || !!(r.k && Q.TRAVEL_PARTS.some(function (k) { return k[0] === r.k; })); };
     var starred = function (m) { return m.inc || m.rows.some(isTravel); };
-    function starNote() {
-      var mo = Q.ISO.test(A.date || "") ? new Date(A.date + "T12:00:00").toLocaleDateString("en-GB", { month: "long" }) : "";
-      return "* Travel and accommodation fees are a solid estimate. The final amount will be issued once your date" + (mo ? " in " + mo : "") + " is set, and also depends on when the contract is signed.";
-    }
+    var starNote = function () { return Q.TRAVEL_STAR; };
     function sumHTML(m) {
       return m.rows.map(function (r) {
         return '<div class="srow"><span class="sl">' + esc(r.l) + (isTravel(r) ? "*" : "") + (r.s ? "<small>" + esc(r.s) + "</small>" : "") + '</span><span class="sr">' + (r.t === "tbc" ? "TBC" : r.t === "inc" ? "Included" : r.t === "opt" ? "<em>Video upgrade</em> " + eur(r.p) : eur(r.p)) + "</span></div>";

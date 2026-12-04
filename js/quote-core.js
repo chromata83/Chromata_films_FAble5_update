@@ -654,6 +654,8 @@
 
   /* Travel & accommodation is never priced here: it is always confirmed in the personal quote. */
   var TRAVEL_TBC = "TBC depending on location and number of days to cover";
+  /* the note under every total: the travel and accommodation lines carry an asterisk */
+  var TRAVEL_STAR = "* Travel and accommodation fees are a solid estimate. The final amount will be issued once your exact dates are set, and also depends on when the contract is signed.";
 
   var by = function (arr, v) { for (var i = 0; i < arr.length; i++) if (arr[i].v === v) return arr[i]; return null; };
 
@@ -1045,7 +1047,7 @@
     PH_MAX: PH_MAX, photoBlank: photoBlank, photoClean: photoClean, setPhotoCatalog: setPhotoCatalog, photoCatalog: photoCatalog, photoReady: photoReady, photoById: photoById, photoOpts: photoOpts, photoKey: photoKey, photoList: photoList, photoToggle: photoToggle, webPhotos: webPhotos,
     photoCompareSection: photoCompareSection, customPhotoCompare: customPhotoCompare, filmTitle: filmTitle,
     eur: eur, esc: esc, clip: clip,
-    fmtDate: fmtDate, calendarLink: calendarLink, todayISO: todayISO, ISO: ISO, EVENT_HOURS: EVENT_HOURS, TRAVEL_TBC: TRAVEL_TBC, TRAVEL_PARTS: TRAVEL_PARTS, travelPartsOf: travelPartsOf, travelNote: travelNote, COLLECTIONS: COLLECTIONS, TEAM: TEAM, OPTIONS: OPTIONS, CREATOR: CREATOR, PRIVACY: PRIVACY,
+    fmtDate: fmtDate, calendarLink: calendarLink, todayISO: todayISO, ISO: ISO, EVENT_HOURS: EVENT_HOURS, TRAVEL_TBC: TRAVEL_TBC, TRAVEL_STAR: TRAVEL_STAR, TRAVEL_PARTS: TRAVEL_PARTS, travelPartsOf: travelPartsOf, travelNote: travelNote, COLLECTIONS: COLLECTIONS, TEAM: TEAM, OPTIONS: OPTIONS, CREATOR: CREATOR, PRIVACY: PRIVACY,
     by: by, blank: blank, lines: lines, total: total, recapText: recapText, selection: selection, fromSel: fromSel, priceTable: priceTable,
     up: up, MARKUP: MARKUP, evWaived: evWaived, COMPARE: COMPARE, compareSection: compareSection, aboutSection: aboutSection, photosSection: photosSection,
     ABOUT: ABOUT, ABOUT_GENERIC: ABOUT_GENERIC, safeImg: safeImg, emLast: emLast, customBlank: customBlank, customClean: customClean, customLines: customLines, customQuote: customQuote, customTravel: customTravel,

@@ -3315,9 +3315,9 @@ ${QX_MENU}
   </section>
 </main>
 <script src="js/crm-config.js?v=2"></script>
-<script src="js/quote-core.js?v=44"></script>
+<script src="js/quote-core.js?v=45"></script>
 <script src="js/quote-link.js?v=5"></script>
-<script src="js/quotation.js?v=15" defer></script>
+<script src="js/quotation.js?v=16" defer></script>
 </body>
 </html>
 `;
@@ -3327,7 +3327,7 @@ ${QX_MENU}
 pages["quotation-WP.html"] = pages["quotation.html"]
   .replace("<title>Your experience · Chromata Films</title>", "<title>Wedding planners · Chromata Films</title>")
   .replace("Compose your coverage with Chromata Films, step by step.", "Compose a couple's coverage with Chromata Films, step by step, at wedding planner rates.")
-  .replace("js/quotation.js?v=15", "js/quotation-wp.js?v=7");
+  .replace("js/quotation.js?v=16", "js/quotation-wp.js?v=8");
 
 pages["proposal.html"] = `<!DOCTYPE html>
 <html lang="en">
@@ -3345,10 +3345,10 @@ ${QX_MENU}
   <button class="nav next" id="qxLbNext" type="button" aria-label="Next" hidden>&#8250;</button>
 </div>
 <script src="js/crm-config.js?v=2"></script>
-<script src="js/quote-core.js?v=44"></script>
+<script src="js/quote-core.js?v=45"></script>
 <script src="js/quote-link.js?v=5"></script>
 <script src="js/proposal-pdf.js?v=6" defer></script>
-<script src="js/proposal.js?v=39" defer></script>
+<script src="js/proposal.js?v=40" defer></script>
 </body>
 </html>
 `;
