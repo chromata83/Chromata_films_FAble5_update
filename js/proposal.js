@@ -36,6 +36,7 @@
         var ts = st.issued ? new Date(st.issued + "T12:00:00").getTime() : P.ts;
         /* no custom definition: the website quote is shown as its own list of choices (collections, extra hands, options, go further, privacy) the client can tick or untick,
            built from the choices in the link and, once the studio has edited the quote, from its lines */
+        if (st.photo_catalog) Q.setPhotoCatalog(st.photo_catalog);   // the website's photography collections (written by the studio in the back office)
         if (!st.custom) { start({ answers: A0, id: P.id, ts: ts }, Q.customClean(Q.webToCustom(A0, st.lines)), st); return; }
         var d = Q.customClean(st.custom);
         var a = Q.blank();
@@ -63,7 +64,7 @@
     var A = P.answers;
     /* a custom quote starts from the studio's saved definition, the website quotation from the couple's own choices */
     /* a custom quote is interactive: the client picks a package and video upgrades, the total follows, and "Save and send for review" sends the choice to the studio */
-    var snapOf = function (s) { return { chosen: s.chosen, ups: s.ups.slice(), days: Object.assign({}, s.days) }; };   // chosen package, upgrades, and the number of days of the lines sold per day
+    var snapOf = function (s) { return { chosen: s.chosen, ups: s.ups.slice(), days: Object.assign({}, s.days), photo: s.photo || "" }; };   // chosen package, upgrades, the number of days of the lines sold per day, and the photography collection ("" = none)
     var base = C ? Q.customSelOf(C) : null, sel = base ? snapOf(base) : null, sent = null, signOK = false, locked = false;
     if (C && st0 && st0.selection && typeof st0.selection === "object") {
       var cs = Q.customSelNorm(C, st0.selection);
@@ -136,7 +137,8 @@
         cutHTML("q-intro", { l: "43.5%", b: "-5vh", h: "54vh", rot: "-5deg", ml: "3vw", mt: "2vh", mh: "24vh", mrot: "-4deg" }) +
       "</section>" +
 
-      (C ? Q.customCompare(Q.customView(C, sel), { id: "collection", pick: true }) + Q.customUpgrades(C, { id: "upgrades", sel: sel }) : Q.compareSection(A, { id: "collection" })) +
+      (C ? Q.customCompare(Q.customView(C, sel), { id: "collection", pick: true }) + Q.customPhotoCompare(Q.customView(C, sel), { id: "photography", pick: true }) + Q.customUpgrades(C, { id: "upgrades", sel: sel })
+        : Q.compareSection(A, { id: "collection" }) + Q.photoCompareSection(A, { id: "photography" })) +
 
       '<section class="px-sel" id="selections">' +
         cutHTML("q-swan", { l: "3vw", b: "-5vh", h: "28vh", rot: "-8deg", ml: "62vw", mt: "-4vh", mh: "14vh", mrot: "-6deg" }) +
@@ -214,7 +216,11 @@
       model = { rows: q.rows, total: q.total, inc: C.travel.show && !C.travel.tbc };
       paint(); sendUI(); setSign();
     }
-    function drawCompare() { var h = document.getElementById("collection"); if (h) h.outerHTML = Q.customCompare(Q.customView(C, sel), { id: "collection", pick: true }); }
+    function drawCompare() {
+      var v = Q.customView(C, sel), h = document.getElementById("collection"), ph = document.getElementById("photography");
+      if (h) h.outerHTML = Q.customCompare(v, { id: "collection", pick: true });
+      if (ph) ph.outerHTML = Q.customPhotoCompare(v, { id: "photography", pick: true });
+    }
     function syncUps() {
       var RL = Q.customRated(Q.customView(C, sel)).lines;   // the lines as the client reads them (prices of the quote, planner rates inside when the studio applied them)
       Array.prototype.forEach.call(document.querySelectorAll(".px-up, .px-dir, .px-opt"), function (el) {
@@ -253,6 +259,7 @@
       fd.append("name", email || A.names); if (email) fd.append("email", email);
       fd.append("Proposal", ref + " · " + A.names);
       fd.append("Package", pk ? pk.name : "");
+      if (v.photo && v.photo.on) { var pp = v.photo.packages.filter(function (k) { return k.id === sel.photo; })[0]; fd.append("Photography", pp ? pp.name : "No photography"); }
       fd.append("Video upgrades", ups.length ? ups.join(", ") : "None");
       fd.append("Total", eur(model.total));
       if (res && res.project) fd.append("Back office", location.origin + location.pathname.replace(/[^/]*$/, "") + "crm.html#/project/" + res.project);
@@ -263,8 +270,11 @@
         if (locked || !e.target.closest) return;
         var col = e.target.closest(".px-col.is-pick");
         if (col) {
-          sel.chosen = col.getAttribute("data-v"); drawCompare(); refresh();
-          var nc = document.querySelector('.px-col[data-v="' + sel.chosen + '"]'); if (nc && nc.focus) nc.focus({ preventScroll: true });
+          /* a film collection, or a photography collection ("" = no photography): the other choice stays as it is */
+          var g = col.getAttribute("data-g") === "photo" ? "photo" : "", v = col.getAttribute("data-v") || "";
+          if (g) sel.photo = v; else sel.chosen = v;
+          drawCompare(); refresh();
+          var nc = document.querySelector('.px-col.is-pick[data-v="' + v + '"]' + (g ? '[data-g="photo"]' : ":not([data-g])")); if (nc && nc.focus) nc.focus({ preventScroll: true });
           return;
         }
         var db = e.target.closest(".px-days__b");
@@ -296,7 +306,7 @@
         var msg = document.getElementById("pxSendMsg"); msg.textContent = "";
         var email = ""; try { email = localStorage.getItem("cq-visitor-email") || ""; } catch (x) {}
         var snap = snapOf(sel);
-        window.CQLink.selection(A.nonce, { chosen: snap.chosen, ups: snap.ups, days: snap.days, email: email }).then(function (res) {
+        window.CQLink.selection(A.nonce, { chosen: snap.chosen, ups: snap.ups, days: snap.days, photo: snap.photo, email: email }).then(function (res) {
           sent = snap; sendBusy = false;
           alertSelection(email, res).catch(function () {});
           sendUI(); setSign();

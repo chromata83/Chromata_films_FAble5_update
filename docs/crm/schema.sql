@@ -302,6 +302,8 @@ declare t numeric := 0; k text; q int; o jsonb; mk jsonb := case when sel ->> 'm
 begin
   -- +10% wedding day, welcome event, brunch; +5% options (not extra hours), content creator, privacy; extra team and extra hours: no change
   t := t + public.qt_up(coalesce((tbl -> 'c' ->> (sel ->> 'c'))::numeric, 0), mk, 'c');
+  -- the photography collection (written by the studio in Settings, copied into the price list by the back office); "0" or nothing = no photography
+  t := t + public.qt_up(coalesce((tbl -> 'f' ->> (sel ->> 'f'))::numeric, 0), mk, 'f');
   t := t + public.qt_up(wp_w, case when waive then null else mk end, 'w');
   t := t + public.qt_up(wp_b, case when waive then null else mk end, 'b');
   t := t + public.qt_up(coalesce((tbl -> 'k' ->> (sel ->> 'k'))::numeric, 0), mk, 'k');
@@ -359,6 +361,11 @@ begin
   if tbl is not null then
     if coalesce(tbl -> 'c' ->> sc, '') = '' then raise exception 'Invalid selection'; end if;
     coll := tbl -> 'n' ->> sc;
+    -- a photography collection: it must be one the website offers; its name follows the film collection's
+    if coalesce(p_sel ->> 'f', '0') <> '0' then
+      if coalesce(tbl -> 'f' ->> (p_sel ->> 'f'), '') = '' then raise exception 'Invalid selection'; end if;
+      coll := coll || ' + Photography · ' || coalesce(tbl -> 'fn' ->> (p_sel ->> 'f'), p_sel ->> 'f');
+    end if;
     if p_sel ->> 'm' = 'wp' and (tbl -> 'mk' is null or tbl -> 'mk' -> 'ev' is null) then
       -- planner quote but the stored price list does not know the planner rates yet (open the back office once): keep the browser's total, unverified
       tot := least(greatest(coalesce(p_total, 0), 0), 500000);
@@ -510,7 +517,7 @@ end $$;
 -- the selection from the back office. Works only on a custom quote that is not signed and not expired.
 create or replace function public.submit_selection(p_ref text, p_sel jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare pr public.projects; chosen text; ups jsonb; dys jsonb; n int; e text; issued date;
+declare pr public.projects; chosen text; ups jsonb; dys jsonb; n int; e text; issued date; photo text;
 begin
   if coalesce(p_ref, '') !~ '^[a-z0-9]{10,16}$' then raise exception 'Invalid reference'; end if;
   select * into pr from public.projects where quote_ref = p_ref;   -- a custom quote, or a website quote (shown to the client as its list of choices: its definition is rebuilt from the choices by the page and the back office)
@@ -521,11 +528,14 @@ begin
   if pr.client_selection_at is not null and pr.client_selection_at > now() - interval '3 seconds' then raise exception 'Please wait a moment and try again'; end if;
   if jsonb_typeof(p_sel) is distinct from 'object' then raise exception 'Invalid selection'; end if;
   chosen := p_sel ->> 'chosen';
+  photo := coalesce(p_sel ->> 'photo', '');   -- the photography collection picked ('' = no photography)
   if pr.quote_custom is not null then
     if not exists (select 1 from jsonb_array_elements(coalesce(pr.quote_custom -> 'packages', '[]'::jsonb)) k where k ->> 'id' = chosen) then raise exception 'Unknown package'; end if;
+    if photo <> '' and not exists (select 1 from jsonb_array_elements(coalesce(pr.quote_custom -> 'photo' -> 'packages', '[]'::jsonb)) k where k ->> 'id' = photo) then raise exception 'Unknown photography collection'; end if;
     n := jsonb_array_length(coalesce(pr.quote_custom -> 'lines', '[]'::jsonb));
   else
     if chosen not in ('classic', 'premium', 'ultimate') then raise exception 'Unknown package'; end if;
+    if photo !~ '^[a-z0-9]{0,12}$' then raise exception 'Unknown photography collection'; end if;
     n := 40;
   end if;
   if jsonb_typeof(p_sel -> 'ups') = 'array' and jsonb_array_length(p_sel -> 'ups') <= 60 then
@@ -541,9 +551,22 @@ begin
       from (select d.key as k, (d.value #>> '{}')::int as d from jsonb_each(p_sel -> 'days') d
             where d.key ~ '^[0-9]{1,2}$' and (d.value #>> '{}') ~ '^[1-8]$' and d.key::int < n) s;
   end if;
-  update public.projects set client_selection = jsonb_build_object('chosen', chosen, 'ups', ups, 'days', dys, 'email', e), client_selection_at = now() where id = pr.id;
+  update public.projects set client_selection = jsonb_build_object('chosen', chosen, 'ups', ups, 'days', dys, 'photo', photo, 'email', e), client_selection_at = now() where id = pr.id;
   return jsonb_build_object('ok', true, 'project', pr.id);
 end $$;
+
+-- The photography collections of the website quotation (back office > Settings): names, prices, descriptions, what each includes.
+-- Public by design (they are shown to every visitor of the quotation page); nothing else of the settings is ever returned.
+create or replace function public.quote_catalog() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare v text;
+begin
+  select value into v from public.settings where key = 'quote_photo';
+  if coalesce(v, '') = '' then return null; end if;
+  begin return v::jsonb; exception when others then return null; end;
+end $$;
+revoke all on function public.quote_catalog() from public;
+grant execute on function public.quote_catalog() to anon, authenticated;
 
 -- What the couple's proposal page asks for each time it opens: is signing open, the studio's current version of the
 -- quote (lines + total, so every change made in the back office shows up on the same link by itself), and the validity.
@@ -558,6 +581,8 @@ language sql stable security definer set search_path = public as $$
       'custom', case when p.quote_custom is not null then p.quote_custom || jsonb_build_object('names', p.couple_names, 'date', p.wedding_date, 'place', p.location, 'venue', p.venue, 'planner', p.planner_name) end,
       -- the selection this client already sent for review (null once the studio applied it)
       'selection', p.client_selection,
+      -- website quote: the photography collections the website offers (Settings), so the page can show them and let the client switch
+      'photo_catalog', case when p.quote_custom is null then public.quote_catalog() end,
       'issued', to_char(d.issued, 'YYYY-MM-DD'), 'valid_until', to_char(d.issued + 14, 'YYYY-MM-DD'), 'expired', current_date > d.issued + 14,
       'gate', coalesce((select value from public.settings where key = 'quote_gate'), '1') <> '0',
       'validated', coalesce((select value from public.settings where key = 'online_signing'), '1') <> '0'

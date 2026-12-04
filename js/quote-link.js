@@ -58,5 +58,12 @@
     return rpc("submit_selection", { p_ref: ref, p_sel: sel });
   }
 
-  w.CQLink = { enabled: enabled, submit: submit, status: status, accept: accept, open: open, selection: selection };
+  /* The website's photography collections (written by the studio in the back office, Settings): names, prices, what each includes.
+     Resolves the stored definition, or null (not connected, nothing written yet, or the database does not answer). */
+  function catalog() {
+    if (!enabled) return Promise.resolve(null);
+    return rpc("quote_catalog", {}).catch(function () { return null; });
+  }
+
+  w.CQLink = { enabled: enabled, submit: submit, status: status, accept: accept, open: open, selection: selection, catalog: catalog };
 })(window);

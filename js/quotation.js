@@ -26,6 +26,10 @@
     { type: "single", key: "wedding", chapter: "Your wedding day", img: Q.STEP_IMG.wedding, theme: "night",
       cut: cut("q-swan", { l: "45%", b: "-3vh", h: "36vh", rot: "-7deg", ml: "20vw", mt: "5vh", mrot: "-5deg" }),
       q: "Which collection will tell your wedding day?", note: "Starting prices. Travel and accommodation are always confirmed in your personal quote.", opts: Q.COLLECTIONS },
+    /* photography: only once the studio has written its photography collections in the back office (Settings), otherwise the step is skipped */
+    { type: "single", key: "photo", chapter: "Your photography", img: Q.STEP_IMG.photo, theme: "porcelain", when: Q.photoReady,
+      cut: cut("q-camera", { l: "45%", t: "12vh", h: "40vh", rot: "6deg", ml: "22vw", mt: "4vh", mrot: "5deg" }),
+      q: "Would you like us to photograph your wedding too?", note: "Our photography collections, alongside your film. Or none at all: you can add it at any time.", opts: Q.photoOpts },
     { type: "multi", key: "team", chapter: "Your wedding day", img: Q.STEP_IMG.team, theme: "lemon",
       cut: cut("q-shades", { l: "45%", t: "9vh", h: "34vh", rot: "-9deg", ml: "22vw", mt: "5vh", mrot: "-8deg" }),
       q: "Would you like extra hands around you?", note: "Select as many as you like, or none at all.", opts: Q.TEAM },
@@ -46,11 +50,14 @@
     { type: "summary", img: Q.STEP_IMG.summary, theme: "night",
       cut: cut("q-peacock", { l: "46%", b: "-6vh", h: "44vh", rot: "-4deg", ml: "24vw", mt: "3vh", mrot: "-4deg" }) }
   ];
-  var QUESTION_STEPS = STEPS.filter(function (s) { return s.type === "single" || s.type === "multi" || s.type === "details"; }).length;
-  var STEP_OF = { welcome: 1, wedding: 2, team: 3, brunch: 4, options: 5, creator: 6, privacy: 7, travel: 8 };
+  /* a step is shown unless it depends on something the page does not have (the photography collections) */
+  var live = function (s) { return !s.when || s.when(); };
+  var isQStep = function (s) { return (s.type === "single" || s.type === "multi" || s.type === "details") && live(s); };
+  var STEP_OF = {};   // where each choice is asked (the selections drawer jumps there); travel is listed once the details are reached
+  STEPS.forEach(function (s, i) { if (s.key) STEP_OF[s.key] = i; if (s.type === "details") STEP_OF.travel = i; });
 
   /* ---------- state (kept for the tab session so a refresh doesn't lose it) ---------- */
-  var KEY = "cq-draft-v1";
+  var KEY = "cq-draft-v2";
   var A = Q.blank(), cur = 0, maxStep = 0, sent = false;
   try {
     var d = JSON.parse(sessionStorage.getItem(KEY) || "null");
@@ -102,7 +109,7 @@
   function choicesHTML(step) {
     var multi = step.type === "multi";
     var h = '<div class="choices" role="' + (multi ? "group" : "radiogroup") + '" aria-label="' + esc(step.q) + '">';
-    step.opts.forEach(function (o, i) {
+    (typeof step.opts === "function" ? step.opts() : step.opts).forEach(function (o, i) {
       var sel = isSel(step, o);
       var qty = "";
       if (multi && o.unit && sel) {
@@ -127,6 +134,7 @@
 
   /* ---------- render ---------- */
   function render(animate) {
+    while (cur < STEPS.length - 1 && !live(STEPS[cur])) cur++;   // (a step that cannot be shown is passed over)
     var step = STEPS[cur];
     maxStep = Math.max(maxStep, cur);
     document.body.classList.toggle("is-intro", step.type === "intro");
@@ -137,9 +145,9 @@
     $("#qxCut").innerHTML = cutHTML(step.cut);
 
     $("#qxRight").innerHTML = '<img class="hero" alt="" src="' + step.img + '">';
-    var qi = STEPS.slice(0, cur + 1).filter(function (s) { return s.type === "single" || s.type === "multi" || s.type === "details"; }).length;
-    var isQ = step.type === "single" || step.type === "multi" || step.type === "details";
-    $("#qxNumerals").textContent = isQ ? String(qi).padStart(2, "0") + " / " + String(QUESTION_STEPS).padStart(2, "0") : "";
+    var qi = STEPS.slice(0, cur + 1).filter(isQStep).length;
+    var isQ = isQStep(step);
+    $("#qxNumerals").textContent = isQ ? String(qi).padStart(2, "0") + " / " + String(STEPS.filter(isQStep).length).padStart(2, "0") : "";
     $("#qxProgFill").style.width = Math.round((cur / (STEPS.length - 1)) * 100) + "%";
     back.style.visibility = cur === 0 ? "hidden" : "visible";
     $("#qxTotalWrap").style.visibility = step.type === "intro" ? "hidden" : "visible";
@@ -282,8 +290,8 @@
     }
   }
 
-  function next() { if (cur < STEPS.length - 1) { cur++; render(); } }
-  function prev() { if (cur > 0) { cur--; render(); } }
+  function next() { var n = cur + 1; while (n < STEPS.length - 1 && !live(STEPS[n])) n++; if (n < STEPS.length) { cur = n; render(); } }
+  function prev() { var n = cur - 1; while (n > 0 && !live(STEPS[n])) n--; if (n >= 0) { cur = n; render(); } }
   function restart() {
     A = Q.blank(); cur = 0; maxStep = 0; sent = false;
     try { sessionStorage.removeItem(KEY); } catch (e) {}
@@ -319,6 +327,7 @@
     if (A.welcome != null) add("welcome", "Welcome event", hrs(A.welcome), A.welcome === "0" ? "—" : eur(sum(of("welcome"))));
     var c = by(Q.COLLECTIONS, A.wedding);
     if (c) add("wedding", "Wedding day", c.name, "from " + eur(c.price));
+    if (A.photo != null && Q.photoReady()) { var ph = Q.photoById(A.photo); add("photo", "Photography", ph ? ph.name : "No photography", ph ? eur(ph.price) : "—"); }
     if (c && maxStep > STEP_OF.team) add("team", "Extra team", A.team.length ? A.team.map(function (v) { return by(Q.TEAM, v).name; }).join(", ") : "None", A.team.length ? eur(sum(of("team"))) : "—");
     if (A.brunch != null) add("brunch", "Brunch / farewell", hrs(A.brunch), A.brunch === "0" ? "—" : eur(sum(of("brunch"))));
     if (maxStep > STEP_OF.options) { var n = Object.keys(A.options).length; add("options", "Options", n ? n + " selected" : "None", n ? eur(sum(of("option"))) : "—"); }
@@ -385,11 +394,14 @@
   aboutWrap.innerHTML = Q.aboutSection();
   [cmpWrap, photosWrap, aboutWrap].forEach(function (w) { $("#qxFilms").parentNode.insertBefore(w, $("#qxFilms")); });
   function paintCompare() {
-    cmpWrap.innerHTML = Q.compareSection(A, { pick: true, id: "qxCompare" });
+    cmpWrap.innerHTML = Q.compareSection(A, { pick: true, id: "qxCompare" }) + Q.photoCompareSection(A, { pick: true, id: "qxPhoto" });
     $$(".px-col.is-pick", cmpWrap).forEach(function (el) {
       var choose = function () {
-        var v = el.getAttribute("data-v"); if (A.wedding === v) return;
-        A.wedding = v; sent = false; save();   // a change after sending means sending again
+        /* a film collection, or a photography collection (the "No photography" card has no code) */
+        var ph = el.getAttribute("data-g") === "photo", v = el.getAttribute("data-v") || (ph ? "0" : "");
+        if (ph ? (A.photo || "0") === v : A.wedding === v) return;
+        if (ph) A.photo = v; else A.wedding = v;
+        sent = false; save();   // a change after sending means sending again
         var y = window.scrollY; render(false); window.scrollTo(0, y);
       };
       el.addEventListener("click", choose);
@@ -404,4 +416,11 @@
 
   Q.initMenu();
   render(false);
+
+  /* the photography collections come from the back office: once they arrive, the photography step and its comparison appear by themselves */
+  if (window.CQLink && window.CQLink.catalog) window.CQLink.catalog().then(function (c) {
+    if (!c) return;
+    var was = Q.photoReady(); Q.setPhotoCatalog(c);
+    if (Q.photoReady() !== was || STEPS[cur].type === "summary") render(false); else chrome();
+  });
 })();

@@ -135,6 +135,7 @@
         '<li class="' + (S.settings.bank_details ? "ok" : "no") + '">' + (S.settings.bank_details ? "EUR bank details are set" : "EUR bank details missing: online signing stays closed until you add them below") + "</li>" +
         '<li class="' + (S.settings.studio_signature ? "ok" : "no") + '">' + (S.settings.studio_signature ? "Studio signature is set" : "Studio signature missing (optional, but better on a contract)") + "</li></ul>"
         : '<p class="hint">Available once the database is connected.</p>') + "</section>" +
+      (A.photoEditor ? '<section class="cr-card" id="sPhoto"></section>' : "") +
       '<section class="cr-card"><h2>Bank details</h2><p class="hint">Three accounts. In each project you choose which one to give the couple: it is printed in clause 13 of the contract and in the payment reminders. Kept in the private database, never in the public site files.</p>' +
       BANKS.map(function (b) { return '<label class="fld" style="margin-top:12px"><span>' + b[1] + '</span><textarea data-bank="' + b[0] + '" rows="5" placeholder="Account holder: ...&#10;IBAN: ...&#10;Swift/BIC: ...&#10;Bank address: ...">' + esc(S.settings[b[0]] || "") + "</textarea></label>"; }).join("") + "</section>" +
       '<section class="cr-card"><h2>Studio signature</h2><p class="hint">Drawn once, then added to every contract you send. Draw it with the mouse or your finger.</p><div class="sigset">' + (S.settings.studio_signature ? '<img alt="Current signature" src="' + esc(S.settings.studio_signature) + '">' : "") +
@@ -146,6 +147,21 @@
       '<label class="fld"><textarea id="sTpl" rows="24">' + esc(tpl) + '</textarea></label><div class="acts"><button class="btn ghost" id="sReset" type="button">Restore the default template</button></div></section>' +
       '<section class="cr-card"><h2>Your data</h2><p class="hint">Your data is yours. Export everything as CSV files at any time.</p><div class="acts"><button class="btn ghost" id="sExport" type="button">Export all my data</button></div></section>' +
       '<div class="acts"><button class="btn" id="sSave" type="button">Save settings</button></div>');
+    /* the website's photography collections: written here once, offered on the quotation pages (couples and planners) and used to start every new custom quote */
+    var PH = CQ.photoClean(JSON.parse(JSON.stringify(CQ.photoCatalog()))), phBox = $("#sPhoto");
+    function phDraw() {
+      if (!phBox) return;
+      var ready = PH.on && PH.packages.length && PH.packages.every(function (k) { return k.price > 0; });
+      phBox.innerHTML = '<h2>Photography collections</h2><p class="hint">Written once here, they are offered on the website quotation (couples and wedding planners) as their own step and their own comparison under the film collections, and every new custom quote starts from them (each quote can then change them). Planner rate: +10%. Travel stays to be confirmed on the website; in a custom quote each collection gets its own travel costs.</p>' +
+        A.photoEditor.html(PH, { toggle: "Offer photography on the website quotation" }) +
+        '<p class="hint" style="margin-top:10px"><strong>' + (ready ? "Live on the website once you save." : PH.on ? "Not on the website yet: give every collection a price." : "Not on the website (switched off).") + "</strong> Nothing changes until you press Save settings.</p>";
+    }
+    if (phBox) {
+      phDraw();
+      phBox.addEventListener("input", function (e) { if (A.photoEditor.field(PH, e.target) === "draw") phDraw(); });
+      phBox.addEventListener("change", function (e) { if (A.photoEditor.field(PH, e.target) === "draw") phDraw(); });
+      phBox.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-phact]"); if (b && A.photoEditor.action(PH, b)) phDraw(); });
+    }
     var pad = C.signaturePad($("#sPad"), function () {}), cleared = false;
     $("#sClear").onclick = function () { pad.clear(); };
     $("#sRemove").onclick = function () { cleared = true; var i = $(".sigset img"); if (i) i.remove(); toast("Will be removed when you save"); };
@@ -157,7 +173,9 @@
       $$("[data-bank]").forEach(function (t) { o[t.getAttribute("data-bank")] = t.value.trim(); });
       $$("[data-tpl]").forEach(function (t) { var k = t.getAttribute("data-tpl"); o[k] = t.value.trim() === T.DEFAULT_EMAILS[k] ? "" : t.value.trim(); });
       if (!pad.isEmpty()) o.studio_signature = pad.png(); else if (cleared) o.studio_signature = "";
-      api.saveSettings(o).then(A.reload).then(function () { toast("Settings saved"); views.settings(); }).catch(fail);
+      if (phBox) { var ph = CQ.photoClean(PH); ph.chosen = ""; ph.packages.forEach(function (k) { delete k.travel; }); o.quote_photo = JSON.stringify(ph); }
+      /* the price list the database recomputes website quotes from follows the photography collections at once */
+      api.saveSettings(o).then(A.reload).then(function () { if (A.syncQuoteSettings) A.syncQuoteSettings(); toast("Settings saved"); views.settings(); }).catch(fail);
     };
     $("#sExport").onclick = function () {
       var P = S.projects;

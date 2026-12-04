@@ -44,6 +44,7 @@
   function fromDef(d, p) {
     return { id: p.id || "", ref: p.quote_ref || "", url: p.proposal_url || "", names: p.couple_names || "", email: p.couple_email || "", date: p.wedding_date || "", venue: p.venue || "", place: p.location || "",
       kind: d.kind, word: d.word, lead: d.lead, hero: d.hero, photosTitle: d.photosTitle, chosen: d.chosen, packages: copy(d.packages), features: copy(d.features), lines: d.lines.map(function (l) { var c = copy(l); c.incText = l.inc.join("\n"); return c; }), extra: copy(d.extra), photos: copy(d.photos),
+      photo: copy(d.photo), filmTitle: d.filmTitle || "",
       wp: !!d.wp, travelShow: d.travel.show, travelTbc: d.travel.tbc, travelPriced: !!d.travel.priced, note: d.note, aboutOn: d.about.on, aboutText: d.about.text, films: d.films, videos: copy(d.videos), videosTitle: d.videosTitle,
       issued: p.id ? issuedOf(p) : iso(new Date()), status: p.status || "" };
   }
@@ -51,6 +52,7 @@
   /* the form -> a clean definition (what is stored with the project) */
   function toDef() {
     var d = Q.customClean({ kind: W.kind, word: W.word, lead: W.lead, hero: W.hero, photosTitle: W.photosTitle, chosen: W.chosen, packages: W.packages, features: W.features, lines: W.lines.map(function (l) { return Object.assign({}, l, { inc: String(l.incText || "").split("\n") }); }), extra: W.extra, photos: W.photos,
+      photo: W.photo, filmTitle: W.filmTitle,
       wp: W.wp, travel: { show: W.travelShow, tbc: W.travelTbc && !W.travelPriced, priced: !!W.travelPriced }, note: W.note, about: { on: W.aboutOn, text: W.aboutText === Q.ABOUT_GENERIC ? "" : W.aboutText }, films: W.films, videos: W.videos, videosTitle: W.videosTitle });
     delete d.names; delete d.date; delete d.place; delete d.venue; delete d.planner;   // who it is for lives in the project columns
     return d;
@@ -113,6 +115,104 @@
     if (W.travelTbc) return box + '<p class="hint" style="margin:0">To be confirmed: nothing to set. Choose “Included” or “Priced” under Travel and accommodation to give this ' + esc(W.word || "package") + " its own amounts.</p></div>";
     return box + '<div style="max-width:260px">' + money("amount", "Amount added to the total") + '</div><p class="hint" style="margin:4px 0 0">Empty or 0 = included at no extra cost. The client reads “Included”, without the amount.</p></div>';
   }
+  /* ---------------- photography collections: one editor, for a quote (builder) and for the website quotation (Settings) ----------------
+     P = { on, title, chosen, packages: [{ id, name, sub, price, rate, travel }], features: [{ k, on: [], d: [] }] }. Its fields carry data-ph (a path inside P)
+     and its buttons data-phact, so they never mix with the rest of the builder. o: { chosen: show "For this client", travel: show each collection's travel costs,
+     wp: show the planner rate, mode: the travel choice of the quote ("tbc" | "inc" | "p"), toggle: text of the "show" box }. */
+  var phTravelSum = function (k) { var t = k.travel || {}; return (+t.flight || 0) + (+t.stay || 0) + (+t.local || 0); };
+  var phNewId = function (P) { var n = 1; while (P.packages.some(function (k) { return k.id === "ph" + n; })) n++; return "ph" + n; };
+  function phEditorHTML(P, o) {
+    o = o || {};
+    var n = P.packages.length, max = Q.PH_MAX;
+    var money = function (path, label, v) { return '<label class="fld"><span>' + label + ' (€)</span><input type="number" min="0" step="any" data-ph="' + path + '" value="' + (v || "") + '" placeholder="0"></label>'; };
+    var travel = function (k, i) {
+      if (!o.travel || o.mode === "tbc") return "";
+      var t = k.travel || {}, b = "packages." + i + ".travel.";
+      return '<div class="fld" style="margin:8px 0 0"><span>Travel and accommodation for this collection <small>(its own crew: added to the travel of the film)</small></span>' +
+        (o.mode === "p" ? '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">' + money(b + "flight", "Flights", t.flight) + money(b + "stay", "Accommodation", t.stay) + money(b + "local", "Local expenses", t.local) + "</div>" +
+          '<p class="hint" style="margin:4px 0 0">Travel total for this collection: <strong id="qbPhTrvSum' + i + '">' + eur(phTravelSum(k)) + "</strong></p>"
+          : '<div style="max-width:260px">' + money(b + "amount", "Amount added to the total", t.amount) + "</div>") + "</div>";
+    };
+    var rate = function (k, i) {
+      if (!o.wp) return "";
+      var list = [0, 5, 10]; if (list.indexOf(+k.rate) < 0) list.push(+k.rate);
+      return '<label class="fld"><span>Planner rate <small>(private)</small></span><select data-ph="packages.' + i + '.rate">' + list.map(function (r) { return '<option value="' + r + '"' + (r === +k.rate ? " selected" : "") + ">+" + r + "%</option>"; }).join("") + "</select></label>";
+    };
+    var cards = P.packages.map(function (k, i) {
+      return '<div class="qb-pkg' + (o.chosen && P.chosen === k.id ? " on" : "") + '">' +
+        (o.chosen ? '<label class="qe-chk"><input type="radio" name="qbPhChosen" data-phchosen="' + k.id + '"' + (P.chosen === k.id ? " checked" : "") + "> <strong>For this client</strong> <small>(the photography in the quote, shown in yellow)</small></label>" : "") +
+        '<div class="grid2"><label class="fld"><span>Name</span><input type="text" data-ph="packages.' + i + '.name" maxlength="60" value="' + esc(k.name) + '"></label>' +
+        money("packages." + i + ".price", "Price", k.price) + rate(k, i) + "</div>" +
+        '<label class="fld"><span>Description <small>(under the name, in the comparison and on the quote line)</small></span><textarea rows="4" maxlength="2000" data-ph="packages.' + i + '.sub">' + esc(k.sub) + "</textarea></label>" +
+        travel(k, i) +
+        '<div class="qb-act">' + (i > 0 ? '<button class="btn ghost sm" type="button" data-phact="left" data-i="' + i + '">&larr; Left</button>' : "") +
+        (i < n - 1 ? '<button class="btn ghost sm" type="button" data-phact="right" data-i="' + i + '">Right &rarr;</button>' : "") +
+        (n > 1 ? '<button class="btn danger sm" type="button" data-phact="del" data-i="' + i + '">Remove</button>' : "") + "</div></div>";
+    }).join("");
+    var head = '<tr><th scope="col">What is included</th>' + P.packages.map(function (k, i) { return '<th scope="col" data-phth="' + i + '">' + esc(k.name) + "</th>"; }).join("") + "<th></th></tr>";
+    var body = P.features.map(function (f, j) {
+      return '<tr><td><input type="text" data-ph="features.' + j + '.k" maxlength="200" value="' + esc(f.k) + '" placeholder="e.g. Album" aria-label="Row label"></td>' +
+        P.packages.map(function (k, i) {
+          return '<td><div class="qb-cell"><input type="checkbox" data-ph="features.' + j + ".on." + i + '"' + (f.on[i] ? " checked" : "") + ' aria-label="Included in ' + esc(k.name) + '"><input type="text" data-ph="features.' + j + ".d." + i + '" maxlength="120" value="' + esc(f.d[i] || "") + '" placeholder="detail" aria-label="Detail for ' + esc(k.name) + '"></div></td>';
+        }).join("") +
+        '<td class="qb-rowact"><button class="btn ghost sm" type="button" data-phact="row-up" data-j="' + j + '" aria-label="Move up"' + (j === 0 ? " disabled" : "") + '>&uarr;</button><button class="btn ghost sm" type="button" data-phact="row-down" data-j="' + j + '" aria-label="Move down"' + (j === P.features.length - 1 ? " disabled" : "") + '>&darr;</button><button class="btn danger sm" type="button" data-phact="row-del" data-j="' + j + '" aria-label="Remove the row">&times;</button></td></tr>';
+    }).join("");
+    return '<label class="qe-chk"><input type="checkbox" data-ph="on"' + (P.on ? " checked" : "") + "> <strong>" + (o.toggle || "Show the photography collections") + "</strong></label>" +
+      (P.on ? '<label class="fld" style="max-width:420px;margin:12px 0 14px"><span>Title of the section <small>(the big title above the photography cards)</small></span><input type="text" data-ph="title" maxlength="60" value="' + esc(P.title) + '"></label>' +
+        '<div class="qb-pkgs">' + cards + "</div>" +
+        (o.chosen ? '<label class="qe-chk" style="margin-top:10px"><input type="radio" name="qbPhChosen" data-phchosen=""' + (P.chosen ? "" : " checked") + "> <strong>No photography for this client</strong> <small>(the client can still pick one on their page)</small></label>" : "") +
+        '<div class="acts"><button class="btn ghost" type="button" data-phact="add"' + (n >= max ? " disabled" : "") + ">Add a photography collection</button></div>" +
+        '<h3 class="qb-h3">What each photography collection includes <small>(hours of presence, number of days, album…: tick it where it is included, the small text adds the detail)</small></h3>' +
+        '<div class="qb-tblwrap"><table class="qb-tbl"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>" +
+        '<div class="acts"><button class="btn ghost" type="button" data-phact="row-add"' + (P.features.length >= MAX_ROWS ? " disabled" : "") + ">Add a row</button></div>" : "");
+  }
+  /* a field of the editor changed: returns "draw" (the editor must be redrawn), "chosen", "edit" (only the summary follows) or "" (not a field of the editor) */
+  function phField(P, t) {
+    if (t.hasAttribute("data-phchosen")) { P.chosen = t.getAttribute("data-phchosen"); return "chosen"; }
+    var path = t.getAttribute("data-ph"); if (!path) return "";
+    var v = t.type === "checkbox" ? t.checked : t.value;
+    if (/^features\.\d+\.on\.\d+$/.test(path)) v = t.checked ? 1 : 0;
+    if (/\.(price|rate)$/.test(path) || /\.travel\.(amount|flight|stay|local)$/.test(path)) v = t.value === "" ? 0 : +t.value;
+    var k = path.split("."), obj = P;
+    for (var i = 0; i < k.length - 1; i++) { if (obj[k[i]] == null) obj[k[i]] = {}; obj = obj[k[i]]; }
+    obj[k[k.length - 1]] = v;
+    if (path === "on") return "draw";
+    var mt = /^packages\.(\d+)\.travel\./.exec(path);
+    if (mt) { var s = $("#qbPhTrvSum" + mt[1]); if (s) s.textContent = eur(phTravelSum(P.packages[+mt[1]])); }
+    var mn = /^packages\.(\d+)\.name$/.exec(path);
+    if (mn) { var th = $('[data-phth="' + mn[1] + '"]'); if (th) th.textContent = v; }
+    return "edit";
+  }
+  /* a button of the editor: true when something changed (the editor is then redrawn) */
+  function phAction(P, b) {
+    var act = b.getAttribute("data-phact"), i = +b.getAttribute("data-i"), j = +b.getAttribute("data-j"), K = P.packages, F = P.features;
+    switch (act) {
+      case "add":
+        if (K.length >= Q.PH_MAX) return false;
+        K.push({ id: phNewId(P), name: "Photography " + ["I", "II", "III", "IV"][K.length], sub: "", price: 0, rate: 10, travel: { amount: 0, flight: 0, stay: 0, local: 0 } });
+        F.forEach(function (f) { f.on.push(1); f.d.push(""); }); return true;
+      case "del":
+        if (K.length < 2 || !confirm("Remove the photography collection “" + K[i].name + "”? Its column disappears from the comparison.")) return false;
+        if (P.chosen === K[i].id) P.chosen = "";
+        K.splice(i, 1); F.forEach(function (f) { f.on.splice(i, 1); f.d.splice(i, 1); }); return true;
+      case "left": case "right": var dd = act === "left" ? -1 : 1; move(K, i, dd); F.forEach(function (f) { move(f.on, i, dd); move(f.d, i, dd); }); return true;
+      case "row-add": if (F.length >= MAX_ROWS) return false; F.push({ k: "", on: K.map(function () { return 1; }), d: K.map(function () { return ""; }) }); return true;
+      case "row-del": F.splice(j, 1); return true;
+      case "row-up": move(F, j, -1); return true;
+      case "row-down": move(F, j, 1); return true;
+    }
+    return false;
+  }
+  A.photoEditor = { html: phEditorHTML, field: phField, action: phAction };
+
+  /* the travel of each film package, then of each photography collection (shown), as the Travel section lists them */
+  function travelTabRows() {
+    var amt = function (p) { return W.travelPriced ? pkgTravelSum(p) : +(p.travel && p.travel.amount) || 0; };
+    var row = function (label, v, id) { return '<tr><td style="padding:2px 14px 2px 0">' + esc(label) + '</td><td style="padding:2px 0;text-align:right"><strong' + (id ? ' id="' + id + '"' : "") + ">" + eur(v) + "</strong></td></tr>"; };
+    return W.packages.map(function (p, i) { return row(p.name, amt(p), "qbTrvTab" + i); }).join("") +
+      (W.photo && W.photo.on ? W.photo.packages.map(function (k) { return row("Photography · " + k.name, amt(k)); }).join("") : "");
+  }
+  function paintTravelTab() { var t = $("#qbTrvTab"); if (t) t.innerHTML = travelTabRows(); }
   function featuresHTML() {
     var head = '<tr><th scope="col">What is included</th>' + W.packages.map(function (p, i) { return '<th scope="col" data-th="' + i + '">' + esc(p.name) + "</th>"; }).join("") + "<th></th></tr>";
     var body = W.features.map(function (f, j) {
@@ -208,14 +308,19 @@
         '<label class="fld"><span>Location</span><input type="text"' + tr("place") + ' value="' + esc(W.place) + '"></label></div>' +
       '<label class="fld" style="margin-top:14px"><span>Introduction <small>(under the title; empty = the usual thank-you sentence)</small></span><textarea rows="3" maxlength="1500"' + tr("lead") + ">" + esc(W.lead) + "</textarea></label></section>" +
 
-      '<section class="cr-card"><h2>Packages</h2><p class="hint">Up to ' + MAX_PKG + ". Each one has a name, a price and a description. The package marked <strong>For this client</strong> is the one that is charged in this quote; it is shown in yellow in the comparison, the others in white.</p>" +
-      '<label class="fld" style="max-width:340px;margin-bottom:14px"><span>What do you call them? <small>(package, collection, formula, option…)</small></span><input type="text"' + tr("word") + ' maxlength="20" value="' + esc(W.word) + '"></label>' +
+      '<section class="cr-card"><h2>Film ' + esc(W.word || "package") + 's</h2><p class="hint">Up to ' + MAX_PKG + ". Each one has a name, a price and a description. The package marked <strong>For this client</strong> is the one that is charged in this quote; it is shown in yellow in the comparison, the others in white. The client can switch to another one on their page.</p>" +
+      '<div class="grid2"><label class="fld" style="margin-bottom:14px"><span>What do you call them? <small>(package, collection, formula, option…)</small></span><input type="text"' + tr("word") + ' maxlength="20" value="' + esc(W.word) + '"></label>' +
+      '<label class="fld" style="margin-bottom:14px"><span>Title of the section <small>(the big title above the film cards; empty = “' + esc(Q.filmTitle({ word: W.word, packages: W.packages })) + '”)</small></span><input type="text"' + tr("filmTitle") + ' maxlength="60" value="' + esc(W.filmTitle) + '" placeholder="' + esc(Q.filmTitle({ word: W.word, packages: W.packages })) + '"></label></div>' +
       '<div class="qb-pkgs">' + packagesHTML() + '</div><div class="acts"><button class="btn ghost" type="button" data-act="pkg-add"' + (W.packages.length >= MAX_PKG ? " disabled" : "") + ">Add a package</button></div></section>" +
 
       '<section class="cr-card"><h2>Comparison</h2><p class="hint">One row per thing included. Tick it in each package that has it; the small text next to the tick adds a detail (“3 h”, “× 3”…). The cards of the quote are built from these rows.</p>' +
       featuresHTML() + '<div class="acts"><button class="btn ghost" type="button" data-act="row-add"' + (W.features.length >= MAX_ROWS ? " disabled" : "") + ">Add a row</button></div></section>" +
 
       extraHTML() +
+
+      '<section class="cr-card" id="qbPhoto"><h2>Photography collections</h2><p class="hint">Separate from the film: their own comparison under the film one, with a clear title. Each collection has its price, its description and, when travel is shown, its own travel costs (its own crew). Mark the one <strong>For this client</strong>, or <strong>No photography</strong>: the client can switch to another one, or remove it, on their page and send it back to you.' +
+        (Q.photoReady() ? "" : " The website's photography collections can be written once in Settings: new quotes then start from them.") + "</p>" +
+        phEditorHTML(W.photo, { chosen: true, travel: W.travelShow, mode: W.travelPriced ? "p" : W.travelTbc ? "tbc" : "inc", wp: W.wp, toggle: "Show the photography collections in this quote" }) + "</section>" +
 
       '<section class="cr-card"><h2>Video upgrades</h2><p class="hint">Everything the client can add to the chosen package: extra hours, a second shooter, a drone, a discount (negative price)… Each line is price × quantity. A new line is <strong>included in the quote by itself</strong> (it counts in the total) and the client can untick it on their page. Untick <strong>Validated by the client</strong> to only offer it: it is then listed with its price, and counts once the client ticks it. Use <strong>Listed in</strong> to choose the section: video upgrades, extra hands, “Your options”, “Go further” or “About privacy”. <strong>Add the website options</strong> lists everything the website quotation offers (they stay editable and removable).</p>' +
       (linesHTML() || '<p class="empty">No video upgrade yet.</p>') + '<div class="acts"><button class="btn ghost" type="button" data-act="line-add"' + (W.lines.length >= MAX_LINES ? " disabled" : "") + ">Add a video upgrade</button>" + '<button class="btn ghost" type="button" data-act="line-director"' + (W.lines.length >= MAX_LINES ? " disabled" : "") + ">Add the Film director upgrade</button>" + '<button class="btn ghost" type="button" data-act="line-super16"' + (W.lines.length >= MAX_LINES - 1 ? " disabled" : "") + ">Add the Super 16mm upgrade (+ Extra day)</button>" + '<button class="btn ghost" type="button" data-act="line-web">Add the website options</button></div></section>' +
@@ -227,9 +332,7 @@
           '<label class="qe-chk"><input type="radio" name="qbTrv" data-trv="0"' + (mode === "0" ? " checked" : "") + '> <strong>Included</strong> <small>(“Travel / accommodation · Included”: the client reads it as included in the total, without the amount)</small></label>' +
           '<label class="qe-chk"><input type="radio" name="qbTrv" data-trv="p"' + (mode === "p" ? " checked" : "") + '> <strong>Priced</strong> <small>(the costs are worked out: the client reads one line per part with its amount, all added to the total)</small></label></div>' +
           (mode === "1" ? "" : '<p class="hint" style="margin:8px 0 4px">The amounts are set <strong>in each ' + word + "</strong> above, since the crew (and so the flights and rooms) changes from one " + word + " to the next. The client reads the travel of the " + word + " they pick.</p>" +
-            '<table class="qb-trvtab" style="border-collapse:collapse;font-size:.92em"><tbody>' + W.packages.map(function (p, i) {
-              return '<tr><td style="padding:2px 14px 2px 0">' + esc(p.name) + '</td><td style="padding:2px 0;text-align:right"><strong id="qbTrvTab' + i + '">' + eur(mode === "p" ? pkgTravelSum(p) : +(p.travel && p.travel.amount) || 0) + "</strong></td></tr>";
-            }).join("") + "</tbody></table>");
+            '<table class="qb-trvtab" style="border-collapse:collapse;font-size:.92em"><tbody id="qbTrvTab">' + travelTabRows() + "</tbody></table>");
       })() : "") +
       '<label class="fld" style="margin-top:10px"><span>Note under the title of the lines</span><textarea rows="2" maxlength="300"' + tr("note") + ">" + esc(W.note) + "</textarea></label>" +
       '<p class="hint" style="margin:8px 0 0">“To be confirmed” adds nothing to the total. “Included” adds the amount of the chosen ' + esc(W.word || "package") + ' to it without showing it (the client then reads the final total, all travel and accommodation included). “Priced” shows the flights, accommodation and local expenses of the chosen ' + esc(W.word || "package") + ' with their amounts and adds them to the total.</p></section>' +
@@ -278,7 +381,8 @@
     var d = toDef(), q = Q.customQuote(d), pk = (d.packages.filter(function (x) { return x.id === d.chosen; })[0]) || {}, tv = Q.customTravel(d);
     el.innerHTML = '<div class="sumcard">' + q.rows.map(function (x) { return '<div class="srow"><span class="sl">' + esc(x.l) + (x.s ? "<small>" + esc(x.s) + "</small>" : "") + '</span><span class="sr">' + (x.t === "tbc" ? "TBC" : x.t === "inc" ? "Included" : x.t === "opt" ? "Video upgrade · " + eur(x.p) : eur(x.p)) + "</span></div>"; }).join("") +
       '<div class="srow grand"><span class="sl">Total' + (tv.show ? (tv.tbc ? " · travel to be confirmed" : tv.amount > 0 ? " · travel included (" + eur(tv.amount) + ")" : " · travel included") : "") + '</span><span class="sr">' + eur(q.total) + "</span></div></div>" +
-      '<p class="hint" style="margin:10px 0 0">' + esc(d.word) + " in this quote: <strong>" + esc(pk.name || "—") + "</strong></p>" +
+      '<p class="hint" style="margin:10px 0 0">' + esc(d.word) + " in this quote: <strong>" + esc(pk.name || "—") + "</strong>" +
+        (d.photo.on ? "<br>Photography: <strong>" + esc(photoName(d) || "none") + "</strong>" : "") + "</p>" +
       (d.wp ? (function () { var b = Q.customQuote(Object.assign({}, d, { wp: false })); return '<div class="qe-priv"><strong>Private, never shown to the client</strong>Planner rates applied. Your prices: ' + eur(b.total) + "<br>With the rates (what the client reads): <b>" + eur(q.total) + "</b><br>Planner share: " + eur(q.total - b.total) + "</div>"; })() : "");
     var v = $("#qbValid"), until = Q.validUntil(W.issued);
     if (v) v.textContent = until ? "Valid for " + Q.VALID_DAYS + " days: until " + C.fmtDate(until) + (until < iso(new Date()) ? " (already expired: the client cannot sign online until you issue it again)" : ".") : "";
@@ -335,6 +439,11 @@
   }
   function onField(e) {
     var t = e.target;
+    if (t.closest && t.closest("#qbPhoto")) {   // the photography collections have their own editor
+      var r = phField(W.photo, t);
+      if (r === "draw" || r === "chosen") draw(); else if (r) { paintTravelTab(); paintPrev(); }
+      return;
+    }
     if (t.hasAttribute("data-chosen")) { W.packages.forEach(function (p, i) { if (i === +t.getAttribute("data-chosen")) W.chosen = p.id; }); $$(".qb-pkg").forEach(function (b, i) { b.classList.toggle("on", W.packages[i].id === W.chosen); }); paintPrev(); return; }
     if (t.hasAttribute("data-trv")) { var tv = t.getAttribute("data-trv"); W.travelPriced = tv === "p"; W.travelTbc = tv === "1"; draw(); return; }
     var path = t.getAttribute("data-b"); if (!path) return;
@@ -363,6 +472,8 @@
   }
   function move(arr, i, d) { var j = i + d; if (j < 0 || j >= arr.length) return; var x = arr[i]; arr[i] = arr[j]; arr[j] = x; }
   function onClick(e) {
+    var pb = e.target.closest("[data-phact]");
+    if (pb) { if (phAction(W.photo, pb)) draw(); return; }
     var b = e.target.closest("[data-act]"); if (!b) return;
     var act = b.getAttribute("data-act"), i = +b.getAttribute("data-i"), j = +b.getAttribute("data-j");
     var P = W.packages, F = W.features;
@@ -427,6 +538,9 @@
     for (var i = 0; i < a.length; i++) s += "0123456789abcdefghijklmnopqrstuvwxyz"[a[i] % 36];
     return s;
   }
+  /* the photography collection of a definition ("" = none), and the project's "collection" text: the film package, plus the photography */
+  var photoName = function (d) { var k = d.photo && d.photo.on ? d.photo.packages.filter(function (x) { return x.id === d.photo.chosen; })[0] : null; return k ? k.name : ""; };
+  var collectionOf = function (d, pk) { var ph = photoName(d); return pk && pk.name ? pk.name + (ph ? " + Photography · " + ph : "") : null; };
   /* ---------------- what the client sent back for review (package + video upgrades picked on the quote page) ---------------- */
   function selInfo(p) {
     if (!p || !p.client_selection || typeof p.client_selection !== "object") return null;
@@ -434,12 +548,12 @@
     var def = p.quote_custom || (A.quoteEditor && A.quoteEditor.toCustom ? A.quoteEditor.toCustom(p) : null); if (!def) return null;
     var d = Q.customClean(def), s = Q.customSelNorm(d, p.client_selection), idx = Q.customUpIdx(d);
     var v = Q.customView(d, s), q = Q.customQuote(v), before = Q.customQuote(d);
-    var after = { chosen: v.chosen, ups: idx.filter(function (i) { return v.lines[i].on; }), days: s.days };
+    var after = { chosen: v.chosen, ups: idx.filter(function (i) { return v.lines[i].on; }), days: s.days, photo: s.photo };
     /* an upgrade sold per day says its number of days */
     var nameOf = function (L) { return function (i) { var l = L[i]; return l.days ? l.name + " × " + l.qty + (l.qty > 1 ? " days" : " day") : l.name; }; };
     return { d: d, v: v, q: q, before: before, same: Q.sameSel(Q.customSelOf(d), after),
       pk: v.packages.filter(function (x) { return x.id === v.chosen; })[0] || {}, pk0: d.packages.filter(function (x) { return x.id === d.chosen; })[0] || {},
-      ups: after.ups.map(nameOf(v.lines)), ups0: Q.customSelOf(d).ups.map(nameOf(d.lines)) };
+      ups: after.ups.map(nameOf(v.lines)), ups0: Q.customSelOf(d).ups.map(nameOf(d.lines)), ph: photoName(v), ph0: photoName(d), phOn: !!d.photo.on };
   }
   function selBox(p) {
     var i = selInfo(p); if (!i) return "";
@@ -447,6 +561,7 @@
     return '<section class="cr-card qb-selbox"><div class="sh"><h2>The client sent a selection</h2><span class="pill quote">To review</span></div>' +
       '<p class="hint">Sent' + (when ? " on " + esc(when) : "") + who + ". Nothing changes in the quote until you apply it.</p>" +
       '<ul class="qb-sel"><li><span>' + esc(i.d.word || "Package") + '</span><strong>' + esc(i.pk.name || "") + "</strong>" + (i.pk.id !== i.pk0.id ? "<small>was " + esc(i.pk0.name || "") + "</small>" : "<small>unchanged</small>") + "</li>" +
+      (i.phOn ? "<li><span>Photography</span><strong>" + esc(i.ph || "none") + "</strong><small>" + (i.ph === i.ph0 ? "unchanged" : "was " + esc(i.ph0 || "none")) + "</small></li>" : "") +
       "<li><span>Video upgrades</span><strong>" + (i.ups.length ? esc(i.ups.join(", ")) : "none") + "</strong><small>" + (JSON.stringify(i.ups) === JSON.stringify(i.ups0) ? "unchanged" : "was " + (i.ups0.length ? esc(i.ups0.join(", ")) : "none")) + "</small></li>" +
       "<li><span>Total</span><strong>" + eur(i.q.total) + "</strong><small>" + (i.q.total === i.before.total ? "unchanged" : "was " + eur(i.before.total)) + "</small></li></ul>" +
       '<div class="acts"><button class="btn" type="button" data-selact="apply" data-id="' + p.id + '">Apply to the quote</button><button class="btn ghost" type="button" data-selact="dismiss" data-id="' + p.id + '">Dismiss</button></div></section>';
@@ -460,7 +575,7 @@
     var row = { id: p.id, client_selection: null, client_selection_at: null };
     if (!dismiss) {
       var d = i.v; delete d.names; delete d.date; delete d.place; delete d.venue; delete d.planner;
-      row.quote_custom = d; row.total = i.q.total; row.travel_fees = i.q.travel; row.quote_lines = i.q.rows; row.collection = i.pk.name || null; row.quote_verified = true;
+      row.quote_custom = d; row.total = i.q.total; row.travel_fees = i.q.travel; row.quote_lines = i.q.rows; row.collection = collectionOf(d, i.pk); row.quote_verified = true;
     }
     api.saveProject(row).then(function () {
       return A.reload().then(function () { toast(dismiss ? "Selection dismissed" : "Selection applied: the client’s link shows it and they can now sign"); A.render(); });
@@ -482,7 +597,7 @@
     var contracts = p ? S.contracts.filter(function (c) { return c.project_id === p.id && (c.status === "sent" || c.status === "signed"); }) : [];
     if (contracts.length && !confirm("A contract was already " + (contracts.some(function (c) { return c.status === "signed"; }) ? "signed" : "sent") + " for this project. It keeps its own amount (" + C.money(contracts[0].amount) + "); only the quote changes. Save anyway?")) return;
     var row = { couple_names: names, couple_email: String(W.email).trim() || null, wedding_date: W.date || null, venue: String(W.venue).trim() || null, location: String(W.place).trim() || null,
-      collection: pk ? pk.name : null, total: q.total, travel_fees: q.travel, quote_lines: q.rows, quote_custom: d, quote_verified: true };
+      collection: collectionOf(d, pk), total: q.total, travel_fees: q.travel, quote_lines: q.rows, quote_custom: d, quote_verified: true };
     var day = /^\d{4}-\d{2}-\d{2}$/.test(W.issued) ? W.issued : iso(new Date());
     if (!p || day !== issuedOf(p)) row.quote_issued_at = day + "T12:00:00Z";
     if (p) row.id = p.id;

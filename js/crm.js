@@ -32,6 +32,8 @@
       /* a custom quote always has its client link: rebuilt from its reference if the project lost it (the builder saves it back) */
       (r[0] || []).forEach(function (p) { if (p.quote_custom && p.quote_ref && !p.proposal_url) { try { p.proposal_url = new URL(CQ.customLink(p.quote_ref, p.couple_names || ""), location.href).href; p._linkDerived = true; } catch (e) {} } });
       S.projects = r[0]; S.contracts = r[1]; S.payments = r[2]; S.settings = r[3] || {}; S.contacts = r[4]; S.expenses = r[5]; S.opens = r[6] || [];
+      /* the website's photography collections (Settings): the quote editors, new custom quotes and the price list for the database read them */
+      if (window.CQ && CQ.setPhotoCatalog) CQ.setPhotoCatalog(S.settings.quote_photo || "");
     });
   }
 
@@ -495,5 +497,5 @@
   window.addEventListener("hashchange", function () { if (S.user && !(S.mfa && S.mfa.needsChallenge)) { S.editingContract = null; render(); } });
 
   window.CRMApp = { S: S, api: api, C: C, T: T, D: D, esc: esc, eur: eur, $: $, $$: $$, iso: iso, byId: byId, toast: toast, fail: fail, pill: pill, ST: ST, isSigned: isSigned, shell: shell, reload: reload, render: render, boot: boot,
-    views: views, customCard: customCard, checklistItems: checklistItems, cellOf: cellOf, cycle: cycle, TS: TS, FOLLOWUP_DAYS: FOLLOWUP_DAYS };
+    views: views, customCard: customCard, checklistItems: checklistItems, syncQuoteSettings: syncQuoteSettings, cellOf: cellOf, cycle: cycle, TS: TS, FOLLOWUP_DAYS: FOLLOWUP_DAYS };
 })();
