@@ -82,7 +82,7 @@
     var subject = "Proposal " + ref + " · " + A.names;
     /* the reply email quotes what the page shows right now (the studio's version once it exists) */
     function mailHref() {
-      var recap = model.rows.map(function (r) { return "- " + r.l + ": " + (r.t === "tbc" ? "TBC" : r.t === "inc" ? "Included" : r.t === "opt" ? "Video upgrade, not in the total: " + eur(r.p) : eur(r.p)); }).join("\n") + "\n\nTOTAL INVESTMENT: " + eur(model.total) + (model.inc ? " (all travel and accommodation fees included)" : "");
+      var recap = model.rows.map(function (r) { return "- " + r.l + (isTravel(r) ? "*" : "") + ": " + (r.t === "tbc" ? "TBC" : r.t === "inc" ? "Included" : r.t === "opt" ? "Video upgrade, not in the total: " + eur(r.p) : eur(r.p)); }).join("\n") + "\n\nTOTAL INVESTMENT: " + eur(model.total) + (model.inc ? " (all travel and accommodation fees included*)" : "") + (starred(model) ? "\n\n" + starNote() : "");
       return "mailto:" + Q.EMAIL + "?subject=" + encodeURIComponent(subject) +
         "&body=" + encodeURIComponent("Hello Chromata Films,\n\nWe have seen our proposal (" + ref + ") and would love to talk about it.\n\n" + recap + "\n\nNames: " + A.names + "\n");
     }
@@ -96,10 +96,18 @@
        when the studio has built its own version of the quote in the back office, that version replaces it (see paint()). */
     var model = cq ? { rows: cq.rows, total: cq.total, inc: C ? C.travel.show && !C.travel.tbc : cq.travel !== null }
       : { rows: L.map(function (l) { return { l: l.label, p: l.price, t: l.tbc ? "tbc" : "" }; }), total: tot, inc: false };
+    /* travel and accommodation (priced in flights / accommodation / local expenses, or included) carry an asterisk: a solid estimate, final once the date is set and the contract signed */
+    var isTravel = function (r) { return r.t === "inc" || !!(r.k && Q.TRAVEL_PARTS.some(function (k) { return k[0] === r.k; })); };
+    var starred = function (m) { return m.inc || m.rows.some(isTravel); };
+    function starNote() {
+      var mo = Q.ISO.test(A.date || "") ? new Date(A.date + "T12:00:00").toLocaleDateString("en-GB", { month: "long" }) : "";
+      return "* Travel and accommodation fees are a solid estimate. The final amount will be issued once your date" + (mo ? " in " + mo : "") + " is set, and also depends on when the contract is signed.";
+    }
     function sumHTML(m) {
       return m.rows.map(function (r) {
-        return '<div class="srow"><span class="sl">' + esc(r.l) + (r.s ? "<small>" + esc(r.s) + "</small>" : "") + '</span><span class="sr">' + (r.t === "tbc" ? "TBC" : r.t === "inc" ? "Included" : r.t === "opt" ? "<em>Video upgrade</em> " + eur(r.p) : eur(r.p)) + "</span></div>";
-      }).join("") + '<div class="srow grand"><span class="sl">Total investment' + (m.inc ? " · all travel and accommodation fees included" : "") + '</span><span class="sr">' + eur(m.total) + "</span></div>";
+        return '<div class="srow"><span class="sl">' + esc(r.l) + (isTravel(r) ? "*" : "") + (r.s ? "<small>" + esc(r.s) + "</small>" : "") + '</span><span class="sr">' + (r.t === "tbc" ? "TBC" : r.t === "inc" ? "Included" : r.t === "opt" ? "<em>Video upgrade</em> " + eur(r.p) : eur(r.p)) + "</span></div>";
+      }).join("") + '<div class="srow grand"><span class="sl">Total investment' + (m.inc ? " · all travel and accommodation fees included*" : "") + '</span><span class="sr">' + eur(m.total) + "</span></div>" +
+        (starred(m) ? '<p class="px-star">' + esc(starNote()) + "</p>" : "");
     }
 
     /* Validity: 14 days from the day of issue. Known from the link at first, then from the database (the studio can issue again). */
@@ -130,7 +138,7 @@
           '<h1 class="px-title">' + esc(A.names) + "</h1>" +
           (meta ? '<p class="px-meta">' + meta + "</p>" : "") +
           '<p class="px-lead">' + esc(C && C.lead ? C.lead : "Thank you for thinking of us. Everything you chose is gathered below, exactly as you composed it.") + '</p>' +
-          '<div class="px-total"><span class="tl" id="pxHeroL">Total investment</span><span class="tv" id="pxHeroV">' + eur(tot) + '</span></div>' +
+          '<div class="px-total"><span class="tl" id="pxHeroL">Total investment' + (model.inc ? " · all travel and accommodation fees included*" : "") + '</span><span class="tv" id="pxHeroV">' + eur(tot) + '</span></div>' +
           '<p class="px-valid" id="pxValid">' + esc(validityText()) + "</p>" +
           '<div class="px-hero__cta"><a class="btn-main" href="#selections">Your selections</a>' + (PH.length ? '<a class="btn-ghost" href="#photographs">Our work</a>' : "") + '</div>' +
           '<p class="px-ref">' + esc(ref) + (issued ? " · " + esc(issued) : "") + "</p>" +
@@ -192,7 +200,7 @@
     /* Redraws the summary, the hero total and the validity line from the model. */
     function paint() {
       document.getElementById("pxSum").innerHTML = sumHTML(model);
-      set("pxHeroL", "Total investment" + (model.inc ? " · all travel and accommodation fees included" : "")); set("pxHeroV", eur(model.total));
+      set("pxHeroL", "Total investment" + (model.inc ? " · all travel and accommodation fees included*" : "")); set("pxHeroV", eur(model.total));
       set("pxTravelNote", model.inc ? "All travel and accommodation fees are included." : C ? C.note : Q.travelNote(A));
       set("pxValid", validityText()); set("pxValid2", validityText());
       var r = document.getElementById("pxReply"); if (r) r.setAttribute("href", mailHref());

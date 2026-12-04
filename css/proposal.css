@@ -51,6 +51,7 @@
 .px-card .srow { font-size: 15px; padding: 14px 0; }
 .px-card .srow.grand .sl { font-size: 22px; }
 .px-card .srow.grand .sr { font-size: 28px; }
+.px-star { margin: 14px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); }   /* the asterisk of the travel and accommodation lines */
 
 .px-films { background: var(--panel); padding: 14vh 0 0; }
 .px-films__head { padding: 0 5vw; margin-bottom: 8vh !important; }

@@ -3333,7 +3333,7 @@ pages["proposal.html"] = `<!DOCTYPE html>
 <html lang="en">
 <head>
 ${QX_HEAD("Your proposal · Chromata Films", "A private proposal from Chromata Films.")}
-<link rel="stylesheet" href="css/proposal.css?v=24" />
+<link rel="stylesheet" href="css/proposal.css?v=25" />
 </head>
 <body data-page="proposal" class="qx px">
 ${QX_MENU}
@@ -3348,7 +3348,7 @@ ${QX_MENU}
 <script src="js/quote-core.js?v=44"></script>
 <script src="js/quote-link.js?v=5"></script>
 <script src="js/proposal-pdf.js?v=6" defer></script>
-<script src="js/proposal.js?v=38" defer></script>
+<script src="js/proposal.js?v=39" defer></script>
 </body>
 </html>
 `;
