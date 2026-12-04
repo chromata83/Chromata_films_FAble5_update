@@ -180,13 +180,18 @@
     ;   // 3: the Film director and the Super 16mm options are cards of the red section; 4: the extra day is named "Super 16mm film camera - Extra Day" (older definitions are migrated below)
     d.kind = clip(r.kind, 60); d.word = clip(r.word, 20) || "package"; d.lead = clip(r.lead, 1500);
     d.hero = safeImg(r.hero); d.photosTitle = clip(r.photosTitle, 60) || "Moments we witnessed"; d.note = clip(r.note, 300);
-    var seen = {};
+    var seen = {}, rt = r.travel && typeof r.travel === "object" ? r.travel : {};
+    /* travel / accommodation costs of a package (more shooters, more flights and rooms): amount = the "Included" amount, flight / stay / local = the "Priced" parts.
+       Definitions saved before travel was set per package had one set of costs for the whole quote: every package starts with it. */
+    var trv = function (o) { o = o && typeof o === "object" ? o : {}; return { amount: num(o.amount, 0, 10000000), flight: num(o.flight, 0, 10000000), stay: num(o.stay, 0, 10000000), local: num(o.local, 0, 10000000) }; };
+    var perPkg = (Array.isArray(r.packages) ? r.packages : []).some(function (p) { return p && p.travel && typeof p.travel === "object"; });
     d.packages = (Array.isArray(r.packages) ? r.packages : []).slice(0, 4).map(function (p, i) {
       p = p || {}; var id = String(p.id || "").replace(/[^a-z0-9]/gi, "").slice(0, 12) || "p" + (i + 1);
       while (seen[id]) id += "x"; seen[id] = 1;
-      return { id: id, name: clip(p.name, 60) || "Package " + (i + 1), sub: clip(p.sub, 2000), price: num(p.price, 0, 10000000), rate: p.rate === undefined || p.rate === null ? MARKUP.c : num(p.rate, 0, 100) };   // rate: the wedding planner rate (%) of this package, only used when the quote has planner rates on
+      return { id: id, name: clip(p.name, 60) || "Package " + (i + 1), sub: clip(p.sub, 2000), price: num(p.price, 0, 10000000), rate: p.rate === undefined || p.rate === null ? MARKUP.c : num(p.rate, 0, 100),   // rate: the wedding planner rate (%) of this package, only used when the quote has planner rates on
+        travel: trv(perPkg ? p.travel : rt) };
     });
-    if (!d.packages.length) d.packages = [{ id: "a", name: "Package", sub: "", price: 0 }];
+    if (!d.packages.length) d.packages = [{ id: "a", name: "Package", sub: "", price: 0, travel: trv(rt) }];
     var n = d.packages.length;
     d.chosen = pkgById(d.packages, String(r.chosen || "")) ? String(r.chosen) : d.packages[0].id;
     d.features = (Array.isArray(r.features) ? r.features : []).slice(0, 16).map(function (f) {
@@ -228,12 +233,11 @@
     d.extra = { on: ex.on === true || ex.on === 1, label: clip(ex.label, 160), sub: clip(ex.sub, 300), prices: d.packages.map(function (p, i) { return num(Array.isArray(ex.prices) ? ex.prices[i] : 0, 0, 10000000); }) };
     if (!d.extra.label) d.extra.on = false;
     d.wp = r.wp === true || r.wp === 1;   // the wedding planner rates are applied to every price (private: the client only reads the prices they give)
-    var rt = r.travel && typeof r.travel === "object" ? r.travel : {};
-    d.travel = { show: rt.show !== false, tbc: rt.tbc === true || rt.tbc === 1, amount: num(rt.amount, 0, 10000000),   // amount: the travel / accommodation cost once confirmed (0 = included at no cost)
-      // tbc: the line reads "TBC" (not in the total) instead of "Included"
-      priced: rt.priced === true || rt.priced === 1, flight: num(rt.flight, 0, 10000000), stay: num(rt.stay, 0, 10000000), local: num(rt.local, 0, 10000000) };
-      // priced: the studio has worked the costs out; the client reads three priced lines (flights, accommodation, local expenses), all in the total
-    if (d.travel.priced) { d.travel.tbc = false; d.travel.amount = d.travel.flight + d.travel.stay + d.travel.local; }
+    d.travel = { show: rt.show !== false, tbc: rt.tbc === true || rt.tbc === 1,   // tbc: the line reads "TBC" (not in the total) instead of "Included"
+      priced: rt.priced === true || rt.priced === 1 };   // priced: the studio has worked the costs out; the client reads three priced lines (flights, accommodation, local expenses), all in the total
+    if (d.travel.priced) d.travel.tbc = false;
+    /* the amounts themselves are set per package (see above); the chosen package's ones are copied here for whatever reads the quote's travel */
+    var ct = customTravel(d); d.travel.amount = ct.amount; d.travel.flight = ct.flight; d.travel.stay = ct.stay; d.travel.local = ct.local;
     d.about = { on: !(r.about && r.about.on === false), text: clip(r.about && r.about.text, 1500) };
     d.films = r.films === true || r.films === 1;   // the wedding films (the studio's own videos below replace them)
     d.videos = (Array.isArray(r.videos) ? r.videos : []).slice(0, 8).map(function (v) {
@@ -271,9 +275,17 @@
     (Array.isArray(rows) ? rows : []).forEach(function (r) { if (r && o.hasOwnProperty(r.k)) { o[r.k] += +r.p || 0; any = true; } });
     return any ? o : null;
   }
+  /* the travel / accommodation of a custom quote as it reads now: the quote's choice (show, TBC, priced) with the costs of the chosen package
+     (so a client who picks another package reads that package's travel). amount = what goes into the total. */
+  function customTravel(d) {
+    var t = d.travel || {}, p = pkgById(d.packages, d.chosen) || d.packages[0], x = (p && p.travel) || t;
+    var o = { show: t.show !== false, tbc: !!t.tbc, priced: !!t.priced, flight: +x.flight || 0, stay: +x.stay || 0, local: +x.local || 0, amount: +x.amount || 0 };
+    if (o.priced) { o.tbc = false; o.amount = o.flight + o.stay + o.local; }
+    return o;
+  }
   function customLines(d) {
     d = customRated(d);
-    var L = [], p = pkgById(d.packages, d.chosen) || d.packages[0];
+    var L = [], p = pkgById(d.packages, d.chosen) || d.packages[0], t = customTravel(d);
     if (p) L.push({ key: "package", label: (d.kind ? d.kind + " · " : "") + p.name, sub: p.sub, price: p.price });
     var xi = d.packages.indexOf(p), xp = d.extra && d.extra.on && xi > -1 ? d.extra.prices[xi] : 0;
     if (xp > 0) L.push({ key: "line", label: d.extra.label, sub: d.extra.sub, price: xp });   // the package-dependent extra is added by itself
@@ -283,14 +295,14 @@
       var disc = l.days && l.days.off > 0 && l.qty >= l.days.from ? l.days.off + (l.days.extra ? "% discount on the extra days included" : "% multi-day discount included") : "";
       L.push({ key: l.on ? "line" : "optional", label: l.name + qtyLabel(l), sub: (l.card || l.band) ? disc : l.sub, price: lineAmt(l) });
     });
-    if (d.travel.show && d.travel.priced && d.travel.amount > 0) {
-      L = L.concat(travelPartLines(d.travel));
-    } else if (d.travel.show) L.push(d.travel.tbc ?{ key: "travel", label: "Travel fees and accommodation", sub: "To be confirmed, depending on the number of days and the dates", price: 0 } : { key: "travel", label: "Travel / accommodation", price: 0 });
+    if (t.show && t.priced && t.amount > 0) {
+      L = L.concat(travelPartLines(t));
+    } else if (t.show) L.push(t.tbc ? { key: "travel", label: "Travel fees and accommodation", sub: "To be confirmed, depending on the number of days and the dates", price: 0 } : { key: "travel", label: "Travel / accommodation", price: 0 });
     return L;
   }
   /* rows the client reads + total, same shape as studioQuote (no commission in custom quotes); travel / accommodation is a line that reads "Included", or "TBC" (to be confirmed, not in the total),
-     or, once priced, three lines with their amounts (flights, accommodation, local expenses), all counted in the total */
-  function customQuote(d, o) { var pz = d.travel.show && d.travel.priced && d.travel.amount > 0; var r = spread(customLines(d), { travel: pz ? 0 : d.travel.show && d.travel.tbc ? null : d.travel.show ? d.travel.amount || 0 : 0 }); r.total = Math.max(0, r.total); if (o && o.client) r.rows = r.rows.filter(function (x) { return x.t !== "opt"; }); return r; }
+     or, once priced, three lines with their amounts (flights, accommodation, local expenses), all counted in the total; the amounts are the chosen package's */
+  function customQuote(d, o) { var t = customTravel(d), pz = t.show && t.priced && t.amount > 0; var r = spread(customLines(d), { travel: pz ? 0 : t.show && t.tbc ? null : t.show ? t.amount : 0 }); r.total = Math.max(0, r.total); if (o && o.client) r.rows = r.rows.filter(function (x) { return x.t !== "opt"; }); return r; }
   function customCompare(d, o) {
     o = o || {};
     d = customRated(d);
@@ -358,7 +370,7 @@
     });
     var baseSum = lines(a).reduce(function (s, l) { return l.key === "travel" ? s : s + l.price; }, 0), f = baseSum > 0 && target > 0 ? target / baseSum : 1;
     var sc = function (n) { return Math.round(n * f); };
-    var pkgs = COLLECTIONS.map(function (c) { return { id: c.v, name: c.name, sub: c.sub, price: sc(pr(c.price, "c")) }; });
+    var pkgs = COLLECTIONS.map(function (c) { return { id: c.v, name: c.name, sub: c.sub, price: sc(pr(c.price, "c")), travel: { amount: travel.priced ? 0 : travel.amount || 0, flight: travel.flight || 0, stay: travel.stay || 0, local: travel.local || 0 } }; });   // every collection starts with the couple's travel costs (then set per collection in the builder)
     var L = [], add = function (l) { L.push(Object.assign({ qty: 1, unit: "", on: false, card: true, req: "", inc: [], sub: "", days: null, group: "" }, l)); };
     var team = a.team || [], opts = a.options || {};
     TEAM.forEach(function (t) { add({ name: t.name, sub: t.sub, price: t.price, on: team.indexOf(t.v) > -1, group: "team", rate: 0 }); });
@@ -891,7 +903,7 @@
     fmtDate: fmtDate, calendarLink: calendarLink, todayISO: todayISO, ISO: ISO, EVENT_HOURS: EVENT_HOURS, TRAVEL_TBC: TRAVEL_TBC, TRAVEL_PARTS: TRAVEL_PARTS, travelPartsOf: travelPartsOf, travelNote: travelNote, COLLECTIONS: COLLECTIONS, TEAM: TEAM, OPTIONS: OPTIONS, CREATOR: CREATOR, PRIVACY: PRIVACY,
     by: by, blank: blank, lines: lines, total: total, recapText: recapText, selection: selection, fromSel: fromSel, priceTable: priceTable,
     up: up, MARKUP: MARKUP, evWaived: evWaived, COMPARE: COMPARE, compareSection: compareSection, aboutSection: aboutSection, photosSection: photosSection,
-    ABOUT: ABOUT, ABOUT_GENERIC: ABOUT_GENERIC, safeImg: safeImg, emLast: emLast, customBlank: customBlank, customClean: customClean, customLines: customLines, customQuote: customQuote,
+    ABOUT: ABOUT, ABOUT_GENERIC: ABOUT_GENERIC, safeImg: safeImg, emLast: emLast, customBlank: customBlank, customClean: customClean, customLines: customLines, customQuote: customQuote, customTravel: customTravel,
     customCompare: customCompare, customUpgrades: customUpgrades, parseVideo: parseVideo, customVideoList: customVideoList, directorLine: directorLine, super16Line: super16Line, super16ExtraLine: super16ExtraLine, customToggle: customToggle, customRated: customRated, webToCustom: webToCustom, dayInfo: dayInfo, DAYS_MAX: DAYS_MAX, customSelNorm: customSelNorm, customView: customView, customSelOf: customSelOf, customUpIdx: customUpIdx, sameSel: sameSel, clipML: clipML, customLink: customLink, parseCustomLink: parseCustomLink,
     studioQuote: studioQuote, VALID_DAYS: VALID_DAYS, isoOf: isoOf, addDaysISO: addDaysISO, validUntil: validUntil, validityNote: validityNote,
     proposalUrl: proposalUrl, parseProposal: parseProposal, slug: slug,

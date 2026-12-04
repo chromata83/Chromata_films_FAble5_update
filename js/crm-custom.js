@@ -44,14 +44,14 @@
   function fromDef(d, p) {
     return { id: p.id || "", ref: p.quote_ref || "", url: p.proposal_url || "", names: p.couple_names || "", email: p.couple_email || "", date: p.wedding_date || "", venue: p.venue || "", place: p.location || "",
       kind: d.kind, word: d.word, lead: d.lead, hero: d.hero, photosTitle: d.photosTitle, chosen: d.chosen, packages: copy(d.packages), features: copy(d.features), lines: d.lines.map(function (l) { var c = copy(l); c.incText = l.inc.join("\n"); return c; }), extra: copy(d.extra), photos: copy(d.photos),
-      wp: !!d.wp, travelShow: d.travel.show, travelTbc: d.travel.tbc, travelAmount: d.travel.priced ? 0 : d.travel.amount || 0, travelPriced: !!d.travel.priced, travelFlight: d.travel.flight || 0, travelStay: d.travel.stay || 0, travelLocal: d.travel.local || 0, note: d.note, aboutOn: d.about.on, aboutText: d.about.text, films: d.films, videos: copy(d.videos), videosTitle: d.videosTitle,
+      wp: !!d.wp, travelShow: d.travel.show, travelTbc: d.travel.tbc, travelPriced: !!d.travel.priced, note: d.note, aboutOn: d.about.on, aboutText: d.about.text, films: d.films, videos: copy(d.videos), videosTitle: d.videosTitle,
       issued: p.id ? issuedOf(p) : iso(new Date()), status: p.status || "" };
   }
   function fresh() { var w = fromDef(Q.customClean(Q.customBlank()), {}); w.note = DEFAULT_NOTE; return w; }
   /* the form -> a clean definition (what is stored with the project) */
   function toDef() {
     var d = Q.customClean({ kind: W.kind, word: W.word, lead: W.lead, hero: W.hero, photosTitle: W.photosTitle, chosen: W.chosen, packages: W.packages, features: W.features, lines: W.lines.map(function (l) { return Object.assign({}, l, { inc: String(l.incText || "").split("\n") }); }), extra: W.extra, photos: W.photos,
-      wp: W.wp, travel: { show: W.travelShow, tbc: W.travelTbc && !W.travelPriced, amount: W.travelAmount, priced: !!W.travelPriced, flight: W.travelFlight, stay: W.travelStay, local: W.travelLocal }, note: W.note, about: { on: W.aboutOn, text: W.aboutText === Q.ABOUT_GENERIC ? "" : W.aboutText }, films: W.films, videos: W.videos, videosTitle: W.videosTitle });
+      wp: W.wp, travel: { show: W.travelShow, tbc: W.travelTbc && !W.travelPriced, priced: !!W.travelPriced }, note: W.note, about: { on: W.aboutOn, text: W.aboutText === Q.ABOUT_GENERIC ? "" : W.aboutText }, films: W.films, videos: W.videos, videosTitle: W.videosTitle });
     delete d.names; delete d.date; delete d.place; delete d.venue; delete d.planner;   // who it is for lives in the project columns
     return d;
   }
@@ -96,10 +96,22 @@
         '<div class="grid2"><label class="fld"><span>Name</span><input type="text"' + tr("packages." + i + ".name") + ' maxlength="60" value="' + esc(p.name) + '"></label>' +
         '<label class="fld"><span>Price (€)</span><input type="number" min="0" step="any"' + tr("packages." + i + ".price") + ' value="' + (p.price || "") + '" placeholder="0"></label>' + (W.wp ? rateSel("packages." + i + ".rate", p.rate) : "") + '</div>' +
         '<label class="fld"><span>Description <small>(as long as you like, up to 2000 characters: under the name, in the comparison and on the quote line)</small></span><textarea rows="5" maxlength="2000"' + tr("packages." + i + ".sub") + ">" + esc(p.sub) + "</textarea></label>" +
+        pkgTravelHTML(p, i) +
         '<div class="qb-act">' + (i > 0 ? '<button class="btn ghost sm" type="button" data-act="pkg-left" data-i="' + i + '" aria-label="Move left">&larr; Left</button>' : "") +
         (i < n - 1 ? '<button class="btn ghost sm" type="button" data-act="pkg-right" data-i="' + i + '" aria-label="Move right">Right &rarr;</button>' : "") +
         (n > 1 ? '<button class="btn danger sm" type="button" data-act="pkg-del" data-i="' + i + '">Remove</button>' : "") + "</div></div>";
     }).join("");
+  }
+  /* the travel / accommodation costs of one package (they depend on the crew: more shooters, more flights and rooms). What they are depends on the choice made in "Travel and accommodation". */
+  var pkgTravelSum = function (p) { var t = p.travel || {}; return (+t.flight || 0) + (+t.stay || 0) + (+t.local || 0); };
+  function pkgTravelHTML(p, i) {
+    if (!W.travelShow) return "";
+    var t = p.travel || {}, b = "packages." + i + ".travel.", box = '<div class="fld" style="margin:8px 0 0"><span>Travel and accommodation for this ' + esc(W.word || "package") + "</span>";
+    var money = function (k, label) { return '<label class="fld"><span>' + label + ' (€)</span><input type="number" min="0" step="any"' + tr(b + k) + ' value="' + (t[k] || "") + '" placeholder="0"></label>'; };
+    if (W.travelPriced) return box + '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">' + money("flight", "Flights") + money("stay", "Accommodation") + money("local", "Local expenses") + "</div>" +
+      '<p class="hint" style="margin:4px 0 0">Travel total for this ' + esc(W.word || "package") + ': <strong id="qbTrvSum' + i + '">' + eur(pkgTravelSum(p)) + "</strong> · a part left at 0 is not shown to the client</p></div>";
+    if (W.travelTbc) return box + '<p class="hint" style="margin:0">To be confirmed: nothing to set. Choose “Included” or “Priced” under Travel and accommodation to give this ' + esc(W.word || "package") + " its own amounts.</p></div>";
+    return box + '<div style="max-width:260px">' + money("amount", "Amount added to the total") + '</div><p class="hint" style="margin:4px 0 0">Empty or 0 = included at no extra cost. The client reads “Included”, without the amount.</p></div>';
   }
   function featuresHTML() {
     var head = '<tr><th scope="col">What is included</th>' + W.packages.map(function (p, i) { return '<th scope="col" data-th="' + i + '">' + esc(p.name) + "</th>"; }).join("") + "<th></th></tr>";
@@ -210,16 +222,17 @@
 
       '<section class="cr-card"><h2>Travel and accommodation</h2><label class="qe-chk"><input type="checkbox"' + tr("travelShow") + (W.travelShow ? " checked" : "") + "> Show a travel / accommodation line in the quote</label>" +
       (W.travelShow ? (function () {
-        var mode = W.travelPriced ? "p" : W.travelTbc ? "1" : "0", money = function (k, label) { return '<label class="fld"><span>' + label + ' (€)</span><input type="number" min="0" step="any"' + tr(k) + ' value="' + (W[k] || "") + '" placeholder="0"></label>'; };
+        var mode = W.travelPriced ? "p" : W.travelTbc ? "1" : "0", word = esc(W.word || "package");
         return '<div class="qb-trv" role="radiogroup" aria-label="Travel line" style="margin:10px 0 0"><label class="qe-chk"><input type="radio" name="qbTrv" data-trv="1"' + (mode === "1" ? " checked" : "") + '> <strong>To be confirmed</strong> <small>(“Travel fees and accommodation · TBC”, to be confirmed depending on the number of days and the dates; not in the total)</small></label>' +
           '<label class="qe-chk"><input type="radio" name="qbTrv" data-trv="0"' + (mode === "0" ? " checked" : "") + '> <strong>Included</strong> <small>(“Travel / accommodation · Included”: the client reads it as included in the total, without the amount)</small></label>' +
-          (mode === "0" ? '<label class="fld" style="margin:6px 0 0 26px;max-width:260px"><span>Amount to add to the total (€) <small>(empty or 0 = included at no extra cost)</small></span><input type="number" min="0" step="any"' + tr("travelAmount") + ' value="' + (W.travelAmount || "") + '" placeholder="0"></label>' : "") +
-          '<label class="qe-chk"><input type="radio" name="qbTrv" data-trv="p"' + (mode === "p" ? " checked" : "") + '> <strong>Priced</strong> <small>(the costs are worked out: the client reads one line per part with its amount, all added to the total)</small></label>' +
-          (mode === "p" ? '<div class="grid3" style="margin:6px 0 0 26px;display:grid;grid-template-columns:repeat(3,minmax(0,180px));gap:10px">' + money("travelFlight", "Flights") + money("travelStay", "Accommodation") + money("travelLocal", "Local expenses") + "</div>" +
-            '<p class="hint" style="margin:6px 0 0 26px" id="qbTrvSum">Travel total: <strong>' + eur((+W.travelFlight || 0) + (+W.travelStay || 0) + (+W.travelLocal || 0)) + "</strong> · a part left at 0 is not shown to the client</p>" : "") + "</div>";
+          '<label class="qe-chk"><input type="radio" name="qbTrv" data-trv="p"' + (mode === "p" ? " checked" : "") + '> <strong>Priced</strong> <small>(the costs are worked out: the client reads one line per part with its amount, all added to the total)</small></label></div>' +
+          (mode === "1" ? "" : '<p class="hint" style="margin:8px 0 4px">The amounts are set <strong>in each ' + word + "</strong> above, since the crew (and so the flights and rooms) changes from one " + word + " to the next. The client reads the travel of the " + word + " they pick.</p>" +
+            '<table class="qb-trvtab" style="border-collapse:collapse;font-size:.92em"><tbody>' + W.packages.map(function (p, i) {
+              return '<tr><td style="padding:2px 14px 2px 0">' + esc(p.name) + '</td><td style="padding:2px 0;text-align:right"><strong id="qbTrvTab' + i + '">' + eur(mode === "p" ? pkgTravelSum(p) : +(p.travel && p.travel.amount) || 0) + "</strong></td></tr>";
+            }).join("") + "</tbody></table>");
       })() : "") +
       '<label class="fld" style="margin-top:10px"><span>Note under the title of the lines</span><textarea rows="2" maxlength="300"' + tr("note") + ">" + esc(W.note) + "</textarea></label>" +
-      '<p class="hint" style="margin:8px 0 0">“To be confirmed” adds nothing to the total. “Included” adds the amount above to it without showing it (the client then reads the final total, all travel and accommodation included). “Priced” shows flights, accommodation and local expenses with their amounts and adds them to the total.</p></section>' +
+      '<p class="hint" style="margin:8px 0 0">“To be confirmed” adds nothing to the total. “Included” adds the amount of the chosen ' + esc(W.word || "package") + ' to it without showing it (the client then reads the final total, all travel and accommodation included). “Priced” shows the flights, accommodation and local expenses of the chosen ' + esc(W.word || "package") + ' with their amounts and adds them to the total.</p></section>' +
 
       '<section class="cr-card"><h2>Pictures</h2><div id="qbUp" class="hint" role="status"></div>' +
       '<h3 class="qb-h3">Cover photo <small>(the big picture at the top of the quote)</small></h3>' + heroBlock +
@@ -262,9 +275,9 @@
   /* the live summary: the client's lines and total, and the validity */
   function paintPrev() {
     var el = $("#qbPrev"); if (!el) return;
-    var d = toDef(), q = Q.customQuote(d), pk = (d.packages.filter(function (x) { return x.id === d.chosen; })[0]) || {};
+    var d = toDef(), q = Q.customQuote(d), pk = (d.packages.filter(function (x) { return x.id === d.chosen; })[0]) || {}, tv = Q.customTravel(d);
     el.innerHTML = '<div class="sumcard">' + q.rows.map(function (x) { return '<div class="srow"><span class="sl">' + esc(x.l) + (x.s ? "<small>" + esc(x.s) + "</small>" : "") + '</span><span class="sr">' + (x.t === "tbc" ? "TBC" : x.t === "inc" ? "Included" : x.t === "opt" ? "Video upgrade · " + eur(x.p) : eur(x.p)) + "</span></div>"; }).join("") +
-      '<div class="srow grand"><span class="sl">Total' + (d.travel.show ? (d.travel.tbc ? " · travel to be confirmed" : d.travel.priced && d.travel.amount > 0 ? " · travel included (" + eur(d.travel.amount) + ")" : " · travel included") : "") + '</span><span class="sr">' + eur(q.total) + "</span></div></div>" +
+      '<div class="srow grand"><span class="sl">Total' + (tv.show ? (tv.tbc ? " · travel to be confirmed" : tv.amount > 0 ? " · travel included (" + eur(tv.amount) + ")" : " · travel included") : "") + '</span><span class="sr">' + eur(q.total) + "</span></div></div>" +
       '<p class="hint" style="margin:10px 0 0">' + esc(d.word) + " in this quote: <strong>" + esc(pk.name || "—") + "</strong></p>" +
       (d.wp ? (function () { var b = Q.customQuote(Object.assign({}, d, { wp: false })); return '<div class="qe-priv"><strong>Private, never shown to the client</strong>Planner rates applied. Your prices: ' + eur(b.total) + "<br>With the rates (what the client reads): <b>" + eur(q.total) + "</b><br>Planner share: " + eur(q.total - b.total) + "</div>"; })() : "");
     var v = $("#qbValid"), until = Q.validUntil(W.issued);
@@ -327,8 +340,15 @@
     var path = t.getAttribute("data-b"); if (!path) return;
     var v = t.type === "checkbox" ? t.checked : t.value;
     if (t.type === "checkbox" && /\.on\.\d+$/.test(path)) v = t.checked ? 1 : 0;
-    if ((/\.(price|qty)$/.test(path) || /\.days\.(off|from|max)$/.test(path) || /^extra\.prices\.\d+$/.test(path) || /^travel(Amount|Flight|Stay|Local)$/.test(path) || /\.rate$/.test(path)) && (t.type === "number" || t.type === "select-one")) v = t.value === "" ? 0 : +t.value;
-    if (/^travel(Flight|Stay|Local)$/.test(path)) { setPath(path, v); var ts = $("#qbTrvSum strong"); if (ts) ts.textContent = eur((+W.travelFlight || 0) + (+W.travelStay || 0) + (+W.travelLocal || 0)); paintPrev(); return; }
+    if ((/\.(price|qty)$/.test(path) || /\.days\.(off|from|max)$/.test(path) || /^extra\.prices\.\d+$/.test(path) || /^packages\.\d+\.travel\.(amount|flight|stay|local)$/.test(path) || /\.rate$/.test(path)) && (t.type === "number" || t.type === "select-one")) v = t.value === "" ? 0 : +t.value;
+    var mt = /^packages\.(\d+)\.travel\.(amount|flight|stay|local)$/.exec(path);
+    if (mt) {   // a package's travel costs: its own total and the summary under "Travel and accommodation" follow, without redrawing (the field keeps the focus)
+      var tp = W.packages[+mt[1]]; if (!tp.travel) tp.travel = { amount: 0, flight: 0, stay: 0, local: 0 };
+      tp.travel[mt[2]] = v;
+      var ts = $("#qbTrvSum" + mt[1]); if (ts) ts.textContent = eur(pkgTravelSum(tp));
+      var tt = $("#qbTrvTab" + mt[1]); if (tt) tt.textContent = eur(W.travelPriced ? pkgTravelSum(tp) : +tp.travel.amount || 0);
+      paintPrev(); return;
+    }
     var md = /^lines\.(\d+)\.days$/.exec(path);
     if (md) { W.lines[+md[1]].days = t.checked ? { from: 2, off: 20, max: Q.DAYS_MAX, extra: false } : null; if (t.checked) { W.lines[+md[1]].unit = "day"; W.lines[+md[1]].qty = Math.min(W.lines[+md[1]].qty || 1, Q.DAYS_MAX); } draw(); return; }
     var mm = /^lines\.(\d+)\.days\.max$/.exec(path);
@@ -347,7 +367,7 @@
     var act = b.getAttribute("data-act"), i = +b.getAttribute("data-i"), j = +b.getAttribute("data-j");
     var P = W.packages, F = W.features;
     switch (act) {
-      case "pkg-add": if (P.length >= MAX_PKG) return; P.push({ id: newPkgId(), name: "Package " + (P.length + 1), sub: "", price: 0 }); W.extra.prices.push(0); F.forEach(function (f) { f.on.push(0); f.d.push(""); }); break;
+      case "pkg-add": if (P.length >= MAX_PKG) return; P.push({ id: newPkgId(), name: "Package " + (P.length + 1), sub: "", price: 0, travel: { amount: 0, flight: 0, stay: 0, local: 0 } }); W.extra.prices.push(0); F.forEach(function (f) { f.on.push(0); f.d.push(""); }); break;
       case "pkg-del":
         if (P.length < 2) return;
         if (!confirm("Remove the package “" + P[i].name + "”? Its column disappears from the comparison.")) return;
