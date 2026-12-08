@@ -119,6 +119,10 @@ alter table public.contracts add column if not exists client_email text;
 alter table public.contracts add column if not exists client_address text;
 alter table public.contracts add column if not exists client_country text;
 alter table public.contracts add column if not exists signed_body text;
+-- payment schedule of the contract: 'split' = 50% on signature + 50% six weeks before the event, 'full' = 100% on signature
+alter table public.contracts add column if not exists pay_plan text not null default 'split';
+alter table public.contracts drop constraint if exists contracts_pay_plan_check;
+alter table public.contracts add constraint contracts_pay_plan_check check (pay_plan in ('split', 'full'));
 
 -- ---------- payments (created automatically when a contract is signed) ----------
 create table if not exists public.payments (
@@ -230,8 +234,11 @@ begin
   -- signed: now waiting for the first payment (the studio marks it paid, which turns the project "booked")
   update public.projects set status = 'payment' where id = c.project_id and status not in ('booked', 'delivered');
 
-  -- payment schedule: 50% on signature, 50% six weeks before the wedding
-  if coalesce(c.amount, 0) > 0 then
+  -- payment schedule, as chosen in the contract: 100% on signature, or 50% on signature + 50% six weeks before the event
+  if coalesce(c.amount, 0) > 0 and c.pay_plan = 'full' then
+    insert into public.payments (contract_id, project_id, label, amount, due_date)
+      values (c.id, c.project_id, 'Full payment (100%) · due on signature', c.amount, current_date);
+  elsif coalesce(c.amount, 0) > 0 then
     first_amt := round(c.amount / 2, 2);
     insert into public.payments (contract_id, project_id, label, amount, due_date)
       values (c.id, c.project_id, 'Reservation payment (50%) · due on signature', first_amt, current_date);
@@ -436,6 +443,10 @@ begin
   if found then return jsonb_build_object('signed', true); end if;
   select * into c from public.contracts where project_id = pr.id and status = 'sent' order by created_at desc limit 1;
   if found then return jsonb_build_object('token', c.token); end if;
+  -- the studio is writing this client's agreement by hand (a draft exists): never make a second one from the template
+  if exists (select 1 from public.contracts where project_id = pr.id and status = 'draft') then
+    raise exception 'Your agreement is being prepared by our team. You will receive it to sign online very soon.';
+  end if;
 
   -- nothing can be signed before the studio has reviewed and validated the quote in the back office
   if pr.quote_validated_at is null then

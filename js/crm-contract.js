@@ -106,25 +106,163 @@
   function bankFor(settings, account) { var t = (settings || {})[bankKey(account)]; return t && t.trim() ? t.trim() : ""; }
 
   /* settings = { contract_template, bank_details, bank_details_chf, bank_details_usd } (from the database; all optional) */
-  function build(p, amount, settings) {
+  /* Payment plans of a contract (contracts.pay_plan): "split" = 50% on signature + 50% six weeks before the event (default),
+     "full" = 100% on signature. The database builds the payment schedule from it when the client signs. */
+  var PLANS = { split: "50% on signature, 50% six weeks before the event", full: "100% on signature" };
+  function vars(p, amount, settings, plan) {
     settings = settings || {};
-    var fee = +amount || +p.total || 0, dep = Math.round(fee * 50) / 100, bal = Math.round((fee - dep) * 100) / 100;
+    var fee = +amount || +p.total || 0, full = plan === "full", dep = full ? fee : Math.round(fee * 50) / 100, bal = Math.round((fee - dep) * 100) / 100;
     var due = "";
-    if (/^\d{4}-\d{2}-\d{2}/.test(p.wedding_date || "")) { var d = new Date(p.wedding_date.slice(0, 10) + "T12:00:00"); d.setDate(d.getDate() - 42); due = " (due " + fmtDate(d.toISOString().slice(0, 10)) + ")"; }
-    var body = fill(settings.contract_template && settings.contract_template.trim() ? settings.contract_template : DEFAULT_TEMPLATE, {
-      couple: p.couple_names || "[couple names]", collection: p.collection || "[collection]", date: fmtDate(p.wedding_date), venue: p.venue || "[venue]", location: p.location || "",
+    if (!full && /^\d{4}-\d{2}-\d{2}/.test(p.wedding_date || "")) { var d = new Date(p.wedding_date.slice(0, 10) + "T12:00:00"); d.setDate(d.getDate() - 42); due = " (due " + fmtDate(d.toISOString().slice(0, 10)) + ")"; }
+    return {
+      couple: p.couple_names || "[couple names]", client: p.couple_names || "[client names]", collection: p.collection || "[collection]", date: fmtDate(p.wedding_date), venue: p.venue || "[venue]", location: p.location || "",
       total: fee ? money(fee) : "[amount]", deposit: fee ? money(dep) : "[amount]", balance: fee ? money(bal) : "[amount]", balance_due: due,
       bank_details: bankFor(settings, p.bank_account) || "[Bank details: add them in the back office, Settings]"
-    });
-    return { title: "Wedding film agreement · " + (p.couple_names || "Clients"), body: body };
+    };
   }
+  /* A custom quote names its own kind of event (same rule as accept_quote in schema.sql). */
+  function titleFor(p) {
+    var k = p.quote_custom && String(p.quote_custom.kind || "").trim();
+    return (k ? k.slice(0, 60) + " film agreement" : "Wedding film agreement") + " · " + (p.couple_names || "Clients");
+  }
+  function build(p, amount, settings, plan) {
+    settings = settings || {};
+    var body = fill(settings.contract_template && settings.contract_template.trim() ? settings.contract_template : DEFAULT_TEMPLATE, vars(p, amount, settings, plan));
+    return { title: titleFor(p), body: body };
+  }
+  /* The studio's own contract (imported file): the same {{tokens}} are filled in, the rest is kept word for word. */
+  function fillText(text, p, amount, settings, plan) { return fill(text, vars(p, amount, settings, plan)); }
 
-  /* "## Heading" lines become sub-headings; everything else keeps its line breaks. */
+  /* "## Heading" lines (any number of #) become sub-headings, "- " lines bullets, **text** bold; everything else keeps its line breaks. */
+  function inline(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>"); }
   function render(body) {
     return String(body || "").split("\n").map(function (l) {
-      if (l.indexOf("## ") === 0) return "<h3>" + esc(l.slice(3)) + "</h3>";
-      return l.trim() ? "<p>" + esc(l) + "</p>" : "";
+      var h = /^#{1,6} (.*)$/.exec(l);
+      if (h) return "<h3>" + inline(h[1].replace(/\*\*/g, "")) + "</h3>";
+      var b = /^\s*[-*•] (.*)$/.exec(l);
+      if (b) return '<p class="li">• ' + inline(b[1]) + "</p>";
+      return l.trim() ? "<p>" + inline(l) + "</p>" : "";
     }).join("");
+  }
+
+  /* ---------- import of the studio's own contract: .docx (Word), .md or .txt -> the plain text used by the editor ---------- */
+  function u16(b, o) { return b[o] | (b[o + 1] << 8); }
+  function u32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
+  /* reads one file out of a .zip (a .docx is a zip) without any library: the browser's DecompressionStream inflates it */
+  function unzipEntry(buf, wanted) {
+    var b = new Uint8Array(buf), e = -1;
+    for (var i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (u32(b, i) === 0x06054b50) { e = i; break; }
+    if (e < 0) return Promise.reject(new Error("This file is not a Word .docx document."));
+    var n = u16(b, e + 10), o = u32(b, e + 16);
+    for (var k = 0; k < n && u32(b, o) === 0x02014b50; k++) {
+      var method = u16(b, o + 10), size = u32(b, o + 20), nl = u16(b, o + 28), xl = u16(b, o + 30), cl = u16(b, o + 32), lo = u32(b, o + 42);
+      var name = new TextDecoder().decode(b.subarray(o + 46, o + 46 + nl));
+      if (name === wanted) {
+        var start = lo + 30 + u16(b, lo + 26) + u16(b, lo + 28), data = b.subarray(start, start + size);
+        if (method === 0) return Promise.resolve(new TextDecoder().decode(data));
+        if (method !== 8 || typeof DecompressionStream === "undefined") return Promise.reject(new Error("This browser cannot open .docx files. Save the contract as .md or .txt, or paste the text."));
+        return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+      }
+      o += 46 + nl + xl + cl;
+    }
+    return Promise.reject(new Error("This file is not a Word .docx document."));
+  }
+  var WNS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  function wAttr(el, name) { return el ? (el.getAttributeNS(WNS, name) || el.getAttribute("w:" + name)) : null; }
+  function wKid(el, name) { for (var c = el && el.firstElementChild; c; c = c.nextElementSibling) if (c.localName === name) return c; return null; }
+  function isOn(el) { if (!el) return false; var v = wAttr(el, "val"); return v == null || !/^(0|false|off|none)$/i.test(v); }
+  /* Word's automatic numbering ("1.", "a)", "ii.", bullets) lives in word/numbering.xml; counters are kept per list */
+  function roman(n) { var r = "", v = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1], l = ["m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"]; for (var i = 0; i < v.length; i++) while (n >= v[i]) { r += l[i]; n -= v[i]; } return r; }
+  function letter(n) { var r = ""; while (n > 0) { n--; r = String.fromCharCode(97 + n % 26) + r; n = Math.floor(n / 26); } return r; }
+  function numFormat(n, fmt) {
+    if (/^lowerLetter$/.test(fmt)) return letter(n);
+    if (/^upperLetter$/.test(fmt)) return letter(n).toUpperCase();
+    if (/^lowerRoman$/.test(fmt)) return roman(n);
+    if (/^upperRoman$/.test(fmt)) return roman(n).toUpperCase();
+    return String(n);
+  }
+  function numberingOf(xml) {
+    var lists = {}, abs = {};
+    if (!xml) return lists;
+    var d = new DOMParser().parseFromString(xml, "application/xml");
+    Array.prototype.forEach.call(d.getElementsByTagNameNS(WNS, "abstractNum"), function (a) {
+      var lv = {};
+      for (var l = a.firstElementChild; l; l = l.nextElementSibling) if (l.localName === "lvl")
+        lv[wAttr(l, "ilvl")] = { fmt: wAttr(wKid(l, "numFmt"), "val") || "decimal", text: wAttr(wKid(l, "lvlText"), "val") || "", start: +(wAttr(wKid(l, "start"), "val") || 1) };
+      abs[wAttr(a, "abstractNumId")] = lv;
+    });
+    Array.prototype.forEach.call(d.getElementsByTagNameNS(WNS, "num"), function (n) { lists[wAttr(n, "numId")] = abs[wAttr(wKid(n, "abstractNumId"), "val")]; });
+    return lists;
+  }
+  function docxToText(xml, numXml) {
+    var doc = new DOMParser().parseFromString(xml, "application/xml"), out = [], lists = numberingOf(numXml), counts = {};
+    var paras = doc.getElementsByTagNameNS(WNS, "p");
+    for (var i = 0; i < paras.length; i++) {
+      var p = paras[i], pPr = wKid(p, "pPr"), style = wAttr(wKid(pPr, "pStyle"), "val") || "";
+      var heading = /^(heading|titre|title|berschrift|subtitle|sous-titre)/i.test(style) || !!wKid(pPr, "outlineLvl");
+      var numPr = wKid(pPr, "numPr"), numId = wAttr(wKid(numPr, "numId"), "val"), ilvl = +(wAttr(wKid(numPr, "ilvl"), "val") || 0), label = "";
+      var bullet = !heading && (!!numPr || /list/i.test(style));
+      if (numPr && numId && numId !== "0") {
+        var lv = lists[numId], cur = lv && lv[ilvl];
+        if (!cur || cur.fmt === "bullet") label = heading ? "" : "-";
+        else if (cur.fmt !== "none") {
+          var cn = counts[numId] = counts[numId] || [];
+          cn[ilvl] = cn[ilvl] == null ? cur.start : cn[ilvl] + 1;
+          cn.length = ilvl + 1;   // a new item restarts the sub-levels below it
+          label = cur.text.replace(/%(\d)/g, function (m, k) { var L = lv[k - 1] || {}; return numFormat(cn[k - 1] == null ? (L.start || 1) : cn[k - 1], L.fmt); });
+        }
+        bullet = false;
+      }
+      var segs = [];
+      /* runs, including those inside hyperlinks, insertions and smart tags; text inside drawings/text boxes is skipped */
+      var runs = p.getElementsByTagNameNS(WNS, "r");
+      for (var r = 0; r < runs.length; r++) {
+        var run = runs[r], owner = run.parentNode;
+        while (owner && owner !== p && owner.localName !== "p") owner = owner.parentNode;
+        if (owner !== p) continue;
+        var rPr = wKid(run, "rPr"), bold = isOn(wKid(rPr, "b")), t = "";
+        for (var c = run.firstElementChild; c; c = c.nextElementSibling) {
+          if (c.localName === "t") t += c.textContent;
+          else if (c.localName === "tab") t += "\t";
+          else if (c.localName === "br" || c.localName === "cr") t += "\n";
+          else if (c.localName === "noBreakHyphen") t += "-";
+        }
+        if (!t) continue;
+        if (segs.length && segs[segs.length - 1].b === bold) segs[segs.length - 1].t += t; else segs.push({ b: bold, t: t });
+      }
+      var line = segs.map(function (s) {
+        if (heading || !s.b || !s.t.trim()) return s.t;
+        var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s.t);
+        return m[1] + "**" + m[2] + "**" + m[3];
+      }).join("");
+      line.split("\n").forEach(function (l, j) {
+        l = l.replace(/\s+$/, "");
+        if (heading && l.trim()) out.push("## " + (j === 0 && label ? label + " " : "") + l.trim().replace(/^#+\s*/, ""));
+        else if (label && l.trim() && j === 0) out.push(label + " " + l.trim());
+        else if (bullet && l.trim() && j === 0) out.push("- " + l.trim());
+        else out.push(l);
+      });
+    }
+    return tidy(out.join("\n"));
+  }
+  /* Markdown: every heading level becomes "## " (one sub-heading level in the contract), "* " lists become "- " */
+  function mdToText(s) {
+    return tidy(String(s).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n").map(function (l) {
+      var h = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(l);
+      if (h) return "## " + h[1].replace(/\*\*/g, "");
+      return l.replace(/^(\s*)[*+] /, "$1- ").replace(/__(.+?)__/g, "**$1**");
+    }).join("\n"));
+  }
+  function tidy(s) { return s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim(); }
+  /* file = a File from <input type=file>. Resolves with the contract text, or rejects with a message the studio can read. */
+  function importFile(file) {
+    var n = (file && file.name || "").toLowerCase();
+    if (/\.docx$/.test(n)) return file.arrayBuffer().then(function (buf) {
+      return Promise.all([unzipEntry(buf, "word/document.xml"), unzipEntry(buf, "word/numbering.xml").catch(function () { return ""; })]);
+    }).then(function (x) { return docxToText(x[0], x[1]); });
+    if (/\.(md|markdown|txt)$/.test(n)) return file.text().then(mdToText);
+    if (/\.doc$/.test(n)) return Promise.reject(new Error("Old .doc files cannot be read. In Word, use File > Save as > Word document (.docx), then import that file."));
+    return Promise.reject(new Error("Please choose a .docx, .md or .txt file."));
   }
 
   /* All countries, in English, from the browser itself. Falls back to a plain text box when unsupported. */
@@ -166,5 +304,5 @@
     };
   }
 
-  w.CRMContract = { DEFAULT_TEMPLATE: DEFAULT_TEMPLATE, bankKey: bankKey, bankFor: bankFor, build: build, render: render, esc: esc, eur: eur, money: money, fmtDate: fmtDate, countries: countries, signaturePad: signaturePad };
+  w.CRMContract = { DEFAULT_TEMPLATE: DEFAULT_TEMPLATE, bankKey: bankKey, bankFor: bankFor, build: build, fillText: fillText, titleFor: titleFor, PLANS: PLANS, importFile: importFile, docxToText: docxToText, mdToText: mdToText, render: render, esc: esc, eur: eur, money: money, fmtDate: fmtDate, countries: countries, signaturePad: signaturePad };
 })(window);

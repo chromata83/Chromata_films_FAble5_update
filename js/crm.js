@@ -377,13 +377,17 @@
     var ed = S.editingContract && byId(list, S.editingContract);
     var rows = list.map(function (c) {
       var link = signLink(c);
-      return '<div class="crow" data-id="' + c.id + '"><div class="ct"><strong>' + esc(c.title) + "</strong><small>" + CSTATUS[c.status] + (c.signed_at ? " · " + esc(C.fmtDate(c.signed_at.slice(0, 10))) + " by " + esc(c.signed_name) : "") + "</small></div><div class=\"ca\">" +
+      return '<div class="crow" data-id="' + c.id + '"><div class="ct"><strong>' + esc(c.title) + "</strong><small>" + CSTATUS[c.status] + " · Payment " + esc(C.PLANS[c.pay_plan === "full" ? "full" : "split"]) + (c.signed_at ? " · " + esc(C.fmtDate(c.signed_at.slice(0, 10))) + " by " + esc(c.signed_name) : "") + "</small></div><div class=\"ca\">" +
         (c.status === "draft" ? '<button class="btn ghost sm" data-a="edit">Edit</button><button class="btn sm" data-a="send">Send for signature</button><button class="btn danger sm" data-a="del">Delete</button>' : "") +
         (c.status === "sent" ? '<button class="btn ghost sm" data-a="copy" data-l="' + esc(link) + '">Copy link</button><a class="btn ghost sm" href="' + esc(mailto(p, c, link)) + '">Email it</a><a class="btn ghost sm" target="_blank" rel="noopener" href="' + esc(link) + '">Open as client</a>' : "") +
         (c.status === "signed" ? '<button class="btn ghost sm" data-a="view">View signed copy</button>' : "") + "</div></div>";
     }).join("");
-    var editor = ed ? '<div class="editor"><label class="fld"><span>Title</span><input id="cTitle" value="' + esc(ed.title) + '"></label><label class="fld"><span>Amount (€)</span><input id="cAmt" type="number" step="any" value="' + esc(ed.amount || "") + '"></label><label class="fld"><span>Contract text <small>(lines starting with ## are headings)</small></span><textarea id="cBody" rows="18">' + esc(ed.body) + '</textarea></label><div class="acts"><button class="btn" id="cSave" type="button">Save contract</button><button class="btn ghost" id="cCancel" type="button">Close</button></div></div>' : "";
-    return '<section class="cr-card" id="cs"><div class="sh"><h2>Contracts</h2><button class="btn" id="cNew" type="button">Create contract</button></div>' + (rows || '<p class="empty">No contract for this project yet.</p>') + editor + '<div id="signed"></div></section>';
+    var plan = ed && ed.pay_plan === "full" ? "full" : "split";
+    var editor = ed ? '<div class="editor"><label class="fld"><span>Title</span><input id="cTitle" value="' + esc(ed.title) + '"></label><label class="fld"><span>Amount (€)</span><input id="cAmt" type="number" step="any" value="' + esc(ed.amount || "") + '"></label>' +
+      '<label class="fld"><span>Payment schedule <small>(created automatically when the client signs)</small></span><select id="cPlan">' + Object.keys(C.PLANS).map(function (k) { return '<option value="' + k + '"' + (k === plan ? " selected" : "") + ">" + esc(C.PLANS[k]) + "</option>"; }).join("") + "</select></label>" +
+      '<div class="fld"><span>Your own contract</span><div class="acts" style="margin:0"><button class="btn ghost" id="cImport" type="button">Import a file (.docx, .md, .txt)</button><input id="cFile" type="file" accept=".docx,.md,.markdown,.txt" hidden></div><small class="hint">The file replaces the text below. Word headings become headings, bold stays bold, lists become bullets. You can write {{client}}, {{total}}, {{deposit}}, {{balance}}, {{date}} or {{bank_details}} in it: they are filled in when you save. Check that the payment clause says the same as the schedule above.</small></div>' +
+      '<label class="fld"><span>Contract text <small>(lines starting with ## are headings, **bold**, "- " bullets)</small></span><textarea id="cBody" rows="18">' + esc(ed.body) + '</textarea></label><div class="acts"><button class="btn" id="cSave" type="button">Save contract</button><button class="btn ghost" id="cCancel" type="button">Close</button></div></div>' : "";
+    return '<section class="cr-card" id="cs"><div class="sh"><h2>Contracts</h2><div class="acts" style="margin:0"><button class="btn ghost" id="cNewFile" type="button">Create from my file</button><button class="btn" id="cNew" type="button">Create contract</button><input id="cNewInput" type="file" accept=".docx,.md,.markdown,.txt" hidden></div></div>' + (rows || '<p class="empty">No contract for this project yet. "Create contract" starts from the studio template (Settings); "Create from my file" starts from your own .docx or .md file.</p>') + editor + '<div id="signed"></div></section>';
   }
   function mailto(p, c, link) {
     var s = "Your Chromata Films agreement to sign", b = "Hello " + (p.couple_names || "") + ",\n\nHere is your wedding film agreement. You can read it and sign it online, from your phone or computer:\n" + link + "\n\nWe will confirm your date as soon as it is signed.\n\nWarmly,\nChromata Films";
@@ -394,6 +398,15 @@
       var t = C.build(p, p.total, S.settings);
       api.saveContract({ project_id: p.id, title: t.title, body: t.body, amount: p.total || null }).then(function (c) { S.editingContract = c.id; return reload(); }).then(render).catch(fail);
     };
+    /* the studio's own contract (Word or Markdown): a draft is made from the file; {{tokens}} are filled in on save / send */
+    $("#cNewFile").onclick = function () { $("#cNewInput").click(); };
+    $("#cNewInput").onchange = function () {
+      var f = this.files[0]; this.value = "";
+      if (f) C.importFile(f).then(function (text) {
+        if (!text.trim()) throw new Error("This file seems empty.");
+        return api.saveContract({ project_id: p.id, title: C.titleFor(p), body: text, amount: p.total || null });
+      }).then(function (c) { S.editingContract = c.id; return reload(); }).then(function () { render(); toast("Contract imported: check the text and the payment schedule, then save"); var e = $("#cs .editor"); if (e) e.scrollIntoView({ behavior: "smooth" }); }).catch(fail);
+    };
     $$(".crow [data-a]").forEach(function (b) {
       b.onclick = function () {
         var id = b.closest(".crow").getAttribute("data-id"), c = byId(S.contracts, id), a = b.getAttribute("data-a");
@@ -401,9 +414,14 @@
         else if (a === "del") { if (confirm("Delete this draft?")) api.deleteContract(id).then(reload).then(render).catch(fail); }
         else if (a === "send") {
           var warn = (!S.settings.studio_signature ? "\n\nNote: the studio signature is not set yet (Settings)." : "");
-          if (/\[Bank details/.test(c.body) && !confirm("The contract still contains the placeholder for bank details (Settings). Send anyway?")) return;
-          if (confirm("Once sent, the text can no longer be changed. Send it for signature?" + warn)) {
-            api.saveContract({ id: id, status: "sent", sent_at: new Date().toISOString(), studio_signature: S.settings.studio_signature || null })
+          var full = c.pay_plan === "full", body = /\{\{\w+\}\}/.test(c.body) ? C.fillText(c.body, p, c.amount, S.settings, c.pay_plan) : c.body;
+          if (/\[Bank details/.test(body) && !confirm("The contract still contains the placeholder for bank details (Settings). Send anyway?")) return;
+          if (full && /\b50 ?%/.test(body) && !confirm("The payment schedule is 100% on signature, but the text still mentions 50%. Send anyway?")) return;
+          if (!full && /\b100 ?%/.test(body) && !confirm("The payment schedule is 50% / 50%, but the text mentions 100%. Send anyway?")) return;
+          if (confirm("Once sent, the text can no longer be changed. Payment: " + C.PLANS[full ? "full" : "split"] + ". Send it for signature?" + warn)) {
+            var upd = { id: id, status: "sent", sent_at: new Date().toISOString(), studio_signature: S.settings.studio_signature || null };
+            if (body !== c.body) upd.body = body;
+            api.saveContract(upd)
               .then(function () { return (p.status === "lead" || p.status === "quote") ? api.saveProject({ id: p.id, status: "signature" }) : null; })
               .then(reload).then(function () { toast("Ready: copy the link or email it"); render(); }).catch(fail);
           }
@@ -415,7 +433,17 @@
     var save = $("#cSave");
     if (save) {
       save.onclick = function () {
-        api.saveContract({ id: S.editingContract, title: $("#cTitle").value.trim(), body: $("#cBody").value, amount: $("#cAmt").value === "" ? null : +$("#cAmt").value }).then(reload).then(function () { toast("Contract saved"); render(); }).catch(fail);
+        var amt = $("#cAmt").value === "" ? null : +$("#cAmt").value, plan = $("#cPlan").value;
+        api.saveContract({ id: S.editingContract, title: $("#cTitle").value.trim(), body: C.fillText($("#cBody").value, p, amt, S.settings, plan), amount: amt, pay_plan: plan }).then(reload).then(function () { toast("Contract saved"); render(); }).catch(fail);
+      };
+      $("#cImport").onclick = function () { $("#cFile").click(); };
+      $("#cFile").onchange = function () {
+        var f = this.files[0]; this.value = "";
+        if (f) C.importFile(f).then(function (text) {
+          if (!text.trim()) throw new Error("This file seems empty.");
+          if ($("#cBody").value.trim() && !confirm("Replace the current contract text with " + f.name + "?")) return;
+          $("#cBody").value = text; toast("Imported. Check it, then Save contract");
+        }).catch(fail);
       };
       $("#cCancel").onclick = function () { S.editingContract = null; render(); };
     }
@@ -430,7 +458,7 @@
   function payState(x) { return x.paid_at ? "paid" : (x.due_date < iso(new Date()) ? "overdue" : "due"); }
   function paymentsPanel(p) {
     var list = S.payments.filter(function (x) { return x.project_id === p.id; }).sort(function (a, b) { return a.due_date < b.due_date ? -1 : 1; });
-    if (!list.length) return '<section class="cr-card"><h2>Payments</h2><p class="hint">The payment schedule (50% on signature, 50% six weeks before the event) appears here as soon as the contract is signed.</p></section>';
+    if (!list.length) return '<section class="cr-card"><h2>Payments</h2><p class="hint">The payment schedule chosen in the contract (50% on signature and 50% six weeks before the event, or 100% on signature) appears here as soon as the contract is signed.</p></section>';
     return '<section class="cr-card"><h2>Payments</h2>' + list.map(function (x) {
       var st = payState(x), cls = st === "paid" ? "signed" : (st === "overdue" ? "declined" : "quote");
       return '<div class="crow" data-pid="' + x.id + '"><div class="ct"><strong>' + esc(x.label) + "</strong><small>" + eur(x.amount) + " · due " + esc(C.fmtDate(x.due_date)) + (x.paid_at ? " · paid " + esc(C.fmtDate(x.paid_at.slice(0, 10))) : "") +
@@ -440,7 +468,9 @@
   }
   function reminderMail(p, x) {
     var c = byId(S.contracts, x.contract_id) || {}, to = c.client_email || p.couple_email || "";
-    var b = "Hello " + (c.client_names || p.couple_names || "") + ",\n\nA friendly reminder: the payment below is now due for your wedding film.\n\n" + x.label + "\nAmount: " + C.money(x.amount) + "\nDue date: " + C.fmtDate(x.due_date) + "\n\nBank details:\n" + (C.bankFor(S.settings, p.bank_account) || "[see clause 13 of your agreement]") + "\n\nPlease note that, as per clause 11 of the agreement, interest of 5% per annum applies to late payments. If you have already paid, thank you and please ignore this message.\n\nWarmly,\nChromata Films";
+    // the clause numbers and the late-payment interest belong to the studio template; a contract imported from a file may not have them
+    var tpl = /5% per annum/.test(c.signed_body || c.body || "");
+    var b = "Hello " + (c.client_names || p.couple_names || "") + ",\n\nA friendly reminder: the payment below is now due for your " + (p.quote_custom ? "film" : "wedding film") + ".\n\n" + x.label + "\nAmount: " + C.money(x.amount) + "\nDue date: " + C.fmtDate(x.due_date) + "\n\nBank details:\n" + (C.bankFor(S.settings, p.bank_account) || (tpl ? "[see clause 13 of your agreement]" : "[see the payment clause of your agreement]")) + "\n\n" + (tpl ? "Please note that, as per clause 11 of the agreement, interest of 5% per annum applies to late payments. " : "") + "If you have already paid, thank you and please ignore this message.\n\nWarmly,\nChromata Films";
     return "mailto:" + encodeURIComponent(to) + "?subject=" + encodeURIComponent("Payment reminder · " + (p.couple_names || "")) + "&body=" + encodeURIComponent(b);
   }
   function wirePayments(p) {

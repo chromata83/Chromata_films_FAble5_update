@@ -39,7 +39,7 @@
       root.innerHTML = head + '<div class="sg-card sg-doc"><div class="sg-title">' + C.esc(c.title) + "</div>" + C.render(c.signed_body || c.body) + studioSig(c) +
         '<div class="sg-sigs"><div><span class="sg-cap">THE CLIENT</span><img class="sg-sigimg" alt="Client signature" src="' + C.esc(c.signature || "") + '"></div></div></div>' +
         '<div class="sg-card sg-done"><div class="sg-check">&#10003;</div><h2>Signed. Thank you.</h2>' +
-        "<p>Signed by <strong>" + C.esc(c.signed_name) + "</strong> on " + C.esc(fmtDT(c.signed_at)) + ". The studio has been informed and your date is now confirmed. Payment details are in clause 13 of the agreement.</p>" +
+        "<p>Signed by <strong>" + C.esc(c.signed_name) + "</strong> on " + C.esc(fmtDT(c.signed_at)) + ". The studio has been informed and your date is now confirmed. Payment details are in the agreement.</p>" +
         '<button class="sg-btn sg-btn--line" type="button" onclick="window.print()">Save or print a copy</button></div>';
       return;
     }

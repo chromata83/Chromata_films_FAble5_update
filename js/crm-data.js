@@ -10,7 +10,7 @@
     projects: ["status", "couple_names", "couple_email", "couple_phone", "wedding_date", "venue", "location", "collection", "total", "planner_id",
       "planner_name", "planner_company", "planner_email", "planner_phone", "contact_id", "travel_fees", "bank_account", "quote_validated_at", "proposal_url", "notes", "quote_sent_at", "auto_emails", "tracker", "films",
       "quote_ref", "quote_verified", "quote_sel", "quote_lines", "quote_commission", "quote_issued_at", "quote_custom", "client_selection", "client_selection_at"],
-    contracts: ["project_id", "title", "body", "amount", "status", "sent_at", "studio_signature"],
+    contracts: ["project_id", "title", "body", "amount", "status", "sent_at", "studio_signature", "pay_plan"],
     payments: ["paid_at", "remind"],
     contacts: ["kind", "name", "company", "email", "phone", "website", "tag", "follow_up", "next_step_date", "notes"],
     expenses: ["spent_on", "label", "category", "amount", "receipt_url", "project_id"]
@@ -116,7 +116,9 @@
           signature: sig, signed_body: full, body_sha256: h, signer_agent: agent });
         var p = d.projects.filter(function (x) { return x.id === c.project_id; })[0];
         if (p && p.status !== "booked" && p.status !== "delivered") p.status = "payment";
-        if (+c.amount > 0) {
+        if (+c.amount > 0 && c.pay_plan === "full") {
+          d.payments.push({ id: uid(), contract_id: c.id, project_id: c.project_id, label: "Full payment (100%) · due on signature", amount: +c.amount, due_date: isoDay(now), paid_at: null, remind: true, reminders_count: 0, last_reminder_at: null });
+        } else if (+c.amount > 0) {
           var first = Math.round(c.amount * 50) / 100, today = isoDay(now);
           d.payments.push({ id: uid(), contract_id: c.id, project_id: c.project_id, label: "Reservation payment (50%) · due on signature", amount: first, due_date: today, paid_at: null, remind: true, reminders_count: 0, last_reminder_at: null });
           if (p && p.wedding_date) {
@@ -132,7 +134,10 @@
   /* ---------------- supabase backend ---------------- */
   var supa = null;
   function client() { if (!supa) supa = w.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true } }); return supa; }
-  var ck = function (r) { if (r.error) throw new Error(r.error.message); return r.data; };
+  var ck = function (r) {
+    if (r.error) throw new Error(/could not find the '\w+' column/i.test(r.error.message) ? r.error.message + ". The database is one version behind: run docs/crm/schema.sql again in Supabase (SQL Editor)." : r.error.message);
+    return r.data;
+  };
   function sbTable(name, order) {
     return {
       list: function () { var q = client().from(name).select("*"); if (order) q = q.order(order[0], { ascending: order[1] !== false }); return q.then(ck); },

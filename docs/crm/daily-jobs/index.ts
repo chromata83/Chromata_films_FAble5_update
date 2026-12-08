@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
     const dueBefore = new Date(Date.now() - PAY_GRACE_DAYS * 864e5).toISOString().slice(0, 10);
     const repeatBefore = new Date(Date.now() - PAY_REPEAT_DAYS * 864e5).toISOString();
     const { data: pays, error } = await db.from("payments")
-      .select("id,label,amount,due_date,reminders_count,last_reminder_at,contract:contracts(status,client_names,client_email),project:projects(couple_names,couple_email,bank_account)")
+      .select("id,label,amount,due_date,reminders_count,last_reminder_at,contract:contracts(status,client_names,client_email,signed_body),project:projects(couple_names,couple_email,bank_account,quote_custom)")
       .is("paid_at", null).eq("remind", true).lt("due_date", dueBefore).lt("reminders_count", PAY_MAX_REMINDERS);
     if (error) report.errors.push("payments: " + error.message);
     for (const p of pays ?? []) {
@@ -74,11 +74,13 @@ Deno.serve(async (req) => {
       if (p.last_reminder_at && p.last_reminder_at > repeatBefore) continue;
       const name = esc(c.client_names || pr?.couple_names || "");
       const bankKey = pr?.bank_account === "CHF" ? "bank_details_chf" : pr?.bank_account === "USD" ? "bank_details_usd" : "bank_details";   // the account chosen in the project
-      const bank = esc(S[bankKey] || "See clause 13 of your agreement.").replace(/\n/g, "<br>");
-      const html = wrap(`<p>Hello ${name},</p><p>A friendly reminder: the following payment for your wedding film is now overdue.</p>
+      // clause numbers and late-payment interest come from the studio template; a contract imported from the studio's own file may not have them
+      const tpl = /5% per annum/.test(c.signed_body || "");
+      const bank = esc(S[bankKey] || (tpl ? "See clause 13 of your agreement." : "See the payment clause of your agreement.")).replace(/\n/g, "<br>");
+      const html = wrap(`<p>Hello ${name},</p><p>A friendly reminder: the following payment for your ${pr?.quote_custom ? "film" : "wedding film"} is now overdue.</p>
         <p><strong>${esc(p.label)}</strong><br>Amount: <strong>${money(p.amount)}</strong><br>Due date: ${dateLong(p.due_date)}</p>
         <p><strong>Bank details</strong><br>${bank}</p>
-        <p>As set out in clause 11 of your agreement, interest of 5% per annum applies to late payments. If you have already paid, thank you, and please ignore this message.</p><p>Warmly,<br>Chromata Films</p>`);
+        <p>${tpl ? "As set out in clause 11 of your agreement, interest of 5% per annum applies to late payments. " : ""}If you have already paid, thank you, and please ignore this message.</p><p>Warmly,<br>Chromata Films</p>`);
       if (await sendMail(to, `Payment reminder · ${c.client_names || pr?.couple_names || ""}`, html)) {
         report.paymentReminders++;
         await db.from("payments").update({ reminders_count: p.reminders_count + 1, last_reminder_at: now.toISOString() }).eq("id", p.id);
