@@ -75,7 +75,20 @@
       e.preventDefault(); if (go.disabled) return;
       go.disabled = true; go.textContent = "Signing…"; err.textContent = "";
       var who = info();
-      api.sign(tk, who, pad.png(), navigator.userAgent).then(function () { notifyStudio(who, c); location.reload(); })
+      // the studio can still edit a sent agreement: never sign a version the client has not read
+      api.publicContract(tk).then(function (now) {
+        if (now && now.status === "sent" && (now.body !== c.body || now.title !== c.title || +now.amount !== +c.amount)) {
+          var e2 = new Error("changed"); e2.changed = true; throw e2;
+        }
+        return api.sign(tk, who, pad.png(), navigator.userAgent);
+      }).then(function () { notifyStudio(who, c); location.reload(); }, function (x) {
+        if (x && x.changed) {
+          err.textContent = "Chromata Films has just updated this agreement. The page will now reload so you can read the new version before signing.";
+          setTimeout(function () { location.reload(); }, 4000);
+          return;
+        }
+        throw x;
+      })
         .catch(function (x) { err.textContent = "We could not record your signature: " + x.message + ". Please try again or write to us."; go.textContent = "Sign the agreement"; check(); });
     });
     check();

@@ -375,6 +375,7 @@
   function contractsPanel(p) {
     var list = S.contracts.filter(function (c) { return c.project_id === p.id; });
     var ed = S.editingContract && byId(list, S.editingContract);
+    if (ed && ed.status === "signed") ed = null;   // signed meanwhile: a signed contract can never be edited
     var rows = list.map(function (c) {
       var link = signLink(c);
       // a tick box on drafts and sent contracts (e.g. the client changed their mind); a signed contract is a legal record and is kept
@@ -382,12 +383,14 @@
         : '<input class="cpk" type="checkbox" aria-label="Select ' + esc(c.title) + '"' + (S.csel && S.csel[c.id] ? " checked" : "") + ">";
       return '<div class="crow" data-id="' + c.id + '"><label class="cpick">' + pick + '<div class="ct"><strong>' + esc(c.title) + "</strong><small>" + CSTATUS[c.status] + " · Payment " + esc(C.PLANS[c.pay_plan === "full" ? "full" : "split"]) + (c.signed_at ? " · " + esc(C.fmtDate(c.signed_at.slice(0, 10))) + " by " + esc(c.signed_name) : "") + "</small></div></label><div class=\"ca\">" +
         (c.status === "draft" ? '<button class="btn ghost sm" data-a="edit">Edit</button><button class="btn sm" data-a="send">Send for signature</button>' : "") +
-        (c.status === "sent" ? '<button class="btn ghost sm" data-a="copy" data-l="' + esc(link) + '">Copy link</button><a class="btn ghost sm" href="' + esc(mailto(p, c, link)) + '">Email it</a><a class="btn ghost sm" target="_blank" rel="noopener" href="' + esc(link) + '">Open as client</a>' : "") +
+        (c.status === "sent" ? '<button class="btn ghost sm" data-a="edit">Edit</button><button class="btn ghost sm" data-a="copy" data-l="' + esc(link) + '">Copy link</button><a class="btn ghost sm" href="' + esc(mailto(p, c, link)) + '">Email it</a><a class="btn ghost sm" target="_blank" rel="noopener" href="' + esc(link) + '">Open as client</a>' : "") +
         (c.status !== "signed" ? '<button class="btn danger sm" data-a="del">Delete</button>' : "") +
         (c.status === "signed" ? '<button class="btn ghost sm" data-a="view">View signed copy</button>' : "") + "</div></div>";
     }).join("");
     var plan = ed && ed.pay_plan === "full" ? "full" : "split";
-    var editor = ed ? '<div class="editor"><label class="fld"><span>Title</span><input id="cTitle" value="' + esc(ed.title) + '"></label><label class="fld"><span>Amount (€)</span><input id="cAmt" type="number" step="any" value="' + esc(ed.amount || "") + '"></label>' +
+    var editor = ed ? '<div class="editor">' +
+      (ed.status === "sent" ? '<p class="hint"><strong>This contract has already been sent.</strong> When you save, the client sees the new version on the same signing link (nothing to resend). If they have the page open, they are asked to read the new version before they can sign. Let them know it has changed.</p>' : "") +
+      '<label class="fld"><span>Title</span><input id="cTitle" value="' + esc(ed.title) + '"></label><label class="fld"><span>Amount (€)</span><input id="cAmt" type="number" step="any" value="' + esc(ed.amount || "") + '"></label>' +
       '<label class="fld"><span>Payment schedule <small>(created automatically when the client signs)</small></span><select id="cPlan">' + Object.keys(C.PLANS).map(function (k) { return '<option value="' + k + '"' + (k === plan ? " selected" : "") + ">" + esc(C.PLANS[k]) + "</option>"; }).join("") + "</select></label>" +
       '<div class="fld"><span>Your own contract</span><div class="acts" style="margin:0"><button class="btn ghost" id="cImport" type="button">Import a file (.docx, .md, .txt)</button><input id="cFile" type="file" accept=".docx,.md,.markdown,.txt" hidden></div><small class="hint">The file replaces the text below. Word headings become headings, bold stays bold, lists become bullets. You can write {{client}}, {{total}}, {{deposit}}, {{balance}}, {{date}} or {{bank_details}} in it: they are filled in when you save. Check that the payment clause says the same as the schedule above.</small></div>' +
       '<label class="fld"><span>Contract text <small>(lines starting with ## are headings, **bold**, "- " bullets)</small></span><textarea id="cBody" rows="18">' + esc(ed.body) + '</textarea></label><div class="acts"><button class="btn" id="cSave" type="button">Save contract</button><button class="btn ghost" id="cCancel" type="button">Close</button></div></div>' : "";
@@ -453,7 +456,13 @@
     var save = $("#cSave");
     if (save) {
       save.onclick = function () {
-        var amt = $("#cAmt").value === "" ? null : +$("#cAmt").value, plan = $("#cPlan").value;
+        var amt = $("#cAmt").value === "" ? null : +$("#cAmt").value, plan = $("#cPlan").value, cur = byId(S.contracts, S.editingContract) || {};
+        if (cur.status === "sent") {
+          var body = C.fillText($("#cBody").value, p, amt, S.settings, plan);
+          if (plan === "full" && /\b50 ?%/.test(body) && !confirm("The payment schedule is 100% on signature, but the text still mentions 50%. Save anyway?")) return;
+          if (plan !== "full" && /\b100 ?%/.test(body) && !confirm("The payment schedule is 50% / 50%, but the text mentions 100%. Save anyway?")) return;
+          if (!confirm("This contract has already been sent. Save your changes? The client will see the new version on the same signing link.")) return;
+        }
         api.saveContract({ id: S.editingContract, title: $("#cTitle").value.trim(), body: C.fillText($("#cBody").value, p, amt, S.settings, plan), amount: amt, pay_plan: plan }).then(reload).then(function () { toast("Contract saved"); render(); }).catch(fail);
       };
       $("#cImport").onclick = function () { $("#cFile").click(); };
