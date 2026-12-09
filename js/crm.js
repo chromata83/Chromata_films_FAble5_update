@@ -377,9 +377,13 @@
     var ed = S.editingContract && byId(list, S.editingContract);
     var rows = list.map(function (c) {
       var link = signLink(c);
-      return '<div class="crow" data-id="' + c.id + '"><div class="ct"><strong>' + esc(c.title) + "</strong><small>" + CSTATUS[c.status] + " · Payment " + esc(C.PLANS[c.pay_plan === "full" ? "full" : "split"]) + (c.signed_at ? " · " + esc(C.fmtDate(c.signed_at.slice(0, 10))) + " by " + esc(c.signed_name) : "") + "</small></div><div class=\"ca\">" +
-        (c.status === "draft" ? '<button class="btn ghost sm" data-a="edit">Edit</button><button class="btn sm" data-a="send">Send for signature</button><button class="btn danger sm" data-a="del">Delete</button>' : "") +
+      // a tick box on drafts and sent contracts (e.g. the client changed their mind); a signed contract is a legal record and is kept
+      var pick = c.status === "signed" ? '<span class="cpk cpk-off" title="A signed contract cannot be deleted"></span>'
+        : '<input class="cpk" type="checkbox" aria-label="Select ' + esc(c.title) + '"' + (S.csel && S.csel[c.id] ? " checked" : "") + ">";
+      return '<div class="crow" data-id="' + c.id + '"><label class="cpick">' + pick + '<div class="ct"><strong>' + esc(c.title) + "</strong><small>" + CSTATUS[c.status] + " · Payment " + esc(C.PLANS[c.pay_plan === "full" ? "full" : "split"]) + (c.signed_at ? " · " + esc(C.fmtDate(c.signed_at.slice(0, 10))) + " by " + esc(c.signed_name) : "") + "</small></div></label><div class=\"ca\">" +
+        (c.status === "draft" ? '<button class="btn ghost sm" data-a="edit">Edit</button><button class="btn sm" data-a="send">Send for signature</button>' : "") +
         (c.status === "sent" ? '<button class="btn ghost sm" data-a="copy" data-l="' + esc(link) + '">Copy link</button><a class="btn ghost sm" href="' + esc(mailto(p, c, link)) + '">Email it</a><a class="btn ghost sm" target="_blank" rel="noopener" href="' + esc(link) + '">Open as client</a>' : "") +
+        (c.status !== "signed" ? '<button class="btn danger sm" data-a="del">Delete</button>' : "") +
         (c.status === "signed" ? '<button class="btn ghost sm" data-a="view">View signed copy</button>' : "") + "</div></div>";
     }).join("");
     var plan = ed && ed.pay_plan === "full" ? "full" : "split";
@@ -387,7 +391,9 @@
       '<label class="fld"><span>Payment schedule <small>(created automatically when the client signs)</small></span><select id="cPlan">' + Object.keys(C.PLANS).map(function (k) { return '<option value="' + k + '"' + (k === plan ? " selected" : "") + ">" + esc(C.PLANS[k]) + "</option>"; }).join("") + "</select></label>" +
       '<div class="fld"><span>Your own contract</span><div class="acts" style="margin:0"><button class="btn ghost" id="cImport" type="button">Import a file (.docx, .md, .txt)</button><input id="cFile" type="file" accept=".docx,.md,.markdown,.txt" hidden></div><small class="hint">The file replaces the text below. Word headings become headings, bold stays bold, lists become bullets. You can write {{client}}, {{total}}, {{deposit}}, {{balance}}, {{date}} or {{bank_details}} in it: they are filled in when you save. Check that the payment clause says the same as the schedule above.</small></div>' +
       '<label class="fld"><span>Contract text <small>(lines starting with ## are headings, **bold**, "- " bullets)</small></span><textarea id="cBody" rows="18">' + esc(ed.body) + '</textarea></label><div class="acts"><button class="btn" id="cSave" type="button">Save contract</button><button class="btn ghost" id="cCancel" type="button">Close</button></div></div>' : "";
-    return '<section class="cr-card" id="cs"><div class="sh"><h2>Contracts</h2><div class="acts" style="margin:0"><button class="btn ghost" id="cNewFile" type="button">Create from my file</button><button class="btn" id="cNew" type="button">Create contract</button><input id="cNewInput" type="file" accept=".docx,.md,.markdown,.txt" hidden></div></div>' + (rows || '<p class="empty">No contract for this project yet. "Create contract" starts from the studio template (Settings); "Create from my file" starts from your own .docx or .md file.</p>') + editor + '<div id="signed"></div></section>';
+    var nSel = list.filter(function (c) { return S.csel && S.csel[c.id] && c.status !== "signed"; }).length;
+    return '<section class="cr-card" id="cs"><div class="sh"><h2>Contracts</h2><div class="acts" style="margin:0">' +
+      (list.some(function (c) { return c.status !== "signed"; }) ? '<button class="btn danger" id="cDelSel" type="button"' + (nSel ? "" : " disabled") + ">Delete selected" + (nSel ? " (" + nSel + ")" : "") + "</button>" : "") + '<button class="btn ghost" id="cNewFile" type="button">Create from my file</button><button class="btn" id="cNew" type="button">Create contract</button><input id="cNewInput" type="file" accept=".docx,.md,.markdown,.txt" hidden></div></div>' + (rows || '<p class="empty">No contract for this project yet. "Create contract" starts from the studio template (Settings); "Create from my file" starts from your own .docx or .md file.</p>') + editor + '<div id="signed"></div></section>';
   }
   function mailto(p, c, link) {
     var s = "Your Chromata Films agreement to sign", b = "Hello " + (p.couple_names || "") + ",\n\nHere is your wedding film agreement. You can read it and sign it online, from your phone or computer:\n" + link + "\n\nWe will confirm your date as soon as it is signed.\n\nWarmly,\nChromata Films";
@@ -407,11 +413,25 @@
         return api.saveContract({ project_id: p.id, title: C.titleFor(p), body: text, amount: p.total || null });
       }).then(function (c) { S.editingContract = c.id; return reload(); }).then(function () { render(); toast("Contract imported: check the text and the payment schedule, then save"); var e = $("#cs .editor"); if (e) e.scrollIntoView({ behavior: "smooth" }); }).catch(fail);
     };
+    $$("#cs .cpk[type=checkbox]").forEach(function (box) {
+      box.onchange = function () {
+        var id = box.closest(".crow").getAttribute("data-id");
+        S.csel = S.csel || {};
+        if (box.checked) S.csel[id] = 1; else delete S.csel[id];
+        var n = $$("#cs .cpk[type=checkbox]:checked").length, d = $("#cDelSel");
+        if (d) { d.disabled = !n; d.textContent = "Delete selected" + (n ? " (" + n + ")" : ""); }
+      };
+    });
+    var delSel = $("#cDelSel");
+    if (delSel) delSel.onclick = function () {
+      var ids = $$("#cs .cpk[type=checkbox]:checked").map(function (b) { return b.closest(".crow").getAttribute("data-id"); });
+      if (ids.length) deleteContracts(p, ids);
+    };
     $$(".crow [data-a]").forEach(function (b) {
       b.onclick = function () {
         var id = b.closest(".crow").getAttribute("data-id"), c = byId(S.contracts, id), a = b.getAttribute("data-a");
         if (a === "edit") { S.editingContract = id; render(); }
-        else if (a === "del") { if (confirm("Delete this draft?")) api.deleteContract(id).then(reload).then(render).catch(fail); }
+        else if (a === "del") deleteContracts(p, [id]);
         else if (a === "send") {
           var warn = (!S.settings.studio_signature ? "\n\nNote: the studio signature is not set yet (Settings)." : "");
           var full = c.pay_plan === "full", body = /\{\{\w+\}\}/.test(c.body) ? C.fillText(c.body, p, c.amount, S.settings, c.pay_plan) : c.body;
@@ -447,6 +467,24 @@
       };
       $("#cCancel").onclick = function () { S.editingContract = null; render(); };
     }
+  }
+  /* Deletes drafts and sent contracts (never a signed one). A sent contract's signing link stops working at once.
+     When no contract is left waiting for a signature, the project goes back from "Awaiting signature" to "Quote sent". */
+  function deleteContracts(p, ids) {
+    var cs = ids.map(function (id) { return byId(S.contracts, id); }).filter(function (c) { return c && c.status !== "signed"; });
+    if (!cs.length) return;
+    var sent = cs.filter(function (c) { return c.status === "sent"; }).length;
+    var msg = "Delete " + (cs.length > 1 ? "these " + cs.length + " contracts" : "this contract") + " for good?\n\n" + cs.map(function (c) { return "· " + c.title + " (" + CSTATUS[c.status] + ")"; }).join("\n") +
+      (sent ? "\n\nThe client's signing link" + (sent > 1 ? "s stop" : " stops") + " working immediately. If you send a new contract, email them its new link." : "") + "\n\nThis cannot be undone.";
+    if (!confirm(msg)) return;
+    var gone = {};
+    cs.forEach(function (c) { gone[c.id] = 1; if (S.csel) delete S.csel[c.id]; });
+    if (gone[S.editingContract]) S.editingContract = null;
+    var still = S.contracts.some(function (c) { return c.project_id === p.id && !gone[c.id] && c.status === "sent"; });
+    cs.reduce(function (pr, c) { return pr.then(function () { return api.deleteContract(c.id); }); }, Promise.resolve())
+      .then(function () { return (!still && p.status === "signature") ? api.saveProject({ id: p.id, status: "quote" }) : null; })
+      .then(reload).then(function () { toast(cs.length > 1 ? cs.length + " contracts deleted" : "Contract deleted"); render(); })
+      .catch(function (e) { reload().then(render); fail(e); });
   }
   function showSigned(c) {
     $("#signed").innerHTML = '<div class="signed-copy"><div class="sg-title">' + esc(c.title) + "</div>" + C.render(c.signed_body || c.body) +
