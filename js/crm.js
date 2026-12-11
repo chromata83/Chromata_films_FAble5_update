@@ -381,17 +381,17 @@
       // a tick box on drafts and sent contracts (e.g. the client changed their mind); a signed contract is a legal record and is kept
       var pick = c.status === "signed" ? '<span class="cpk cpk-off" title="A signed contract cannot be deleted"></span>'
         : '<input class="cpk" type="checkbox" aria-label="Select ' + esc(c.title) + '"' + (S.csel && S.csel[c.id] ? " checked" : "") + ">";
-      return '<div class="crow" data-id="' + c.id + '"><label class="cpick">' + pick + '<div class="ct"><strong>' + esc(c.title) + "</strong><small>" + CSTATUS[c.status] + " · Payment " + esc(C.PLANS[c.pay_plan === "full" ? "full" : "split"]) + (c.signed_at ? " · " + esc(C.fmtDate(c.signed_at.slice(0, 10))) + " by " + esc(c.signed_name) : "") + "</small></div></label><div class=\"ca\">" +
+      return '<div class="crow" data-id="' + c.id + '"><label class="cpick">' + pick + '<div class="ct"><strong>' + esc(c.title) + "</strong><small>" + CSTATUS[c.status] + " · Payment " + esc(C.planLabel(c)) + (c.signed_at ? " · " + esc(C.fmtDate(c.signed_at.slice(0, 10))) + " by " + esc(c.signed_name) : "") + "</small></div></label><div class=\"ca\">" +
         (c.status === "draft" ? '<button class="btn ghost sm" data-a="edit">Edit</button><button class="btn sm" data-a="send">Send for signature</button>' : "") +
         (c.status === "sent" ? '<button class="btn ghost sm" data-a="edit">Edit</button><button class="btn ghost sm" data-a="copy" data-l="' + esc(link) + '">Copy link</button><a class="btn ghost sm" href="' + esc(mailto(p, c, link)) + '">Email it</a><a class="btn ghost sm" target="_blank" rel="noopener" href="' + esc(link) + '">Open as client</a>' : "") +
         (c.status !== "signed" ? '<button class="btn danger sm" data-a="del">Delete</button>' : "") +
         (c.status === "signed" ? '<button class="btn ghost sm" data-a="view">View signed copy</button>' : "") + "</div></div>";
     }).join("");
-    var plan = ed && ed.pay_plan === "full" ? "full" : "split";
+    var pct1 = ed ? C.pctOf(ed.pay_plan, ed.pay_pct) : 50;
     var editor = ed ? '<div class="editor">' +
       (ed.status === "sent" ? '<p class="hint"><strong>This contract has already been sent.</strong> When you save, the client sees the new version on the same signing link (nothing to resend). If they have the page open, they are asked to read the new version before they can sign. Let them know it has changed.</p>' : "") +
       '<label class="fld"><span>Title</span><input id="cTitle" value="' + esc(ed.title) + '"></label><label class="fld"><span>Amount (€)</span><input id="cAmt" type="number" step="any" value="' + esc(ed.amount || "") + '"></label>' +
-      '<label class="fld"><span>Payment schedule <small>(created automatically when the client signs)</small></span><select id="cPlan">' + Object.keys(C.PLANS).map(function (k) { return '<option value="' + k + '"' + (k === plan ? " selected" : "") + ">" + esc(C.PLANS[k]) + "</option>"; }).join("") + "</select></label>" +
+      '<div class="fld"><span>Payment schedule <small>(created automatically when the client signs)</small></span><div class="acts" style="margin:0;align-items:center"><label>At signature <input id="cPct1" type="number" min="0" max="100" step="any" style="width:5.5em" value="' + pct1 + '"> %</label><label>Final payment, 6 weeks before the event <input id="cPct2" type="number" min="0" max="100" step="any" style="width:5.5em" value="' + (Math.round((100 - pct1) * 100) / 100) + '"> %</label><button class="btn ghost sm" type="button" data-pp="50">50 / 50</button><button class="btn ghost sm" type="button" data-pp="100">100 / 0</button></div><small class="hint">Type any percentages you like: the other one adjusts so they always add up to 100%.</small></div>' +
       '<div class="fld"><span>Your own contract</span><div class="acts" style="margin:0"><button class="btn ghost" id="cImport" type="button">Import a file (.docx, .md, .txt)</button><input id="cFile" type="file" accept=".docx,.md,.markdown,.txt" hidden></div><small class="hint">The file replaces the text below. Word headings become headings, bold stays bold, lists become bullets. You can write {{client}}, {{total}}, {{deposit}}, {{balance}}, {{date}} or {{bank_details}} in it: they are filled in when you save. Check that the payment clause says the same as the schedule above.</small></div>' +
       '<label class="fld"><span>Contract text <small>(lines starting with ## are headings, **bold**, "- " bullets)</small></span><textarea id="cBody" rows="18">' + esc(ed.body) + '</textarea></label><div class="acts"><button class="btn" id="cSave" type="button">Save contract</button><button class="btn ghost" id="cCancel" type="button">Close</button></div></div>' : "";
     var nSel = list.filter(function (c) { return S.csel && S.csel[c.id] && c.status !== "signed"; }).length;
@@ -437,11 +437,11 @@
         else if (a === "del") deleteContracts(p, [id]);
         else if (a === "send") {
           var warn = (!S.settings.studio_signature ? "\n\nNote: the studio signature is not set yet (Settings)." : "");
-          var full = c.pay_plan === "full", body = /\{\{\w+\}\}/.test(c.body) ? C.fillText(c.body, p, c.amount, S.settings, c.pay_plan) : c.body;
+          var f1 = C.pctOf(c.pay_plan, c.pay_pct), full = f1 >= 100, body = /\{\{\w+\}\}/.test(c.body) ? C.fillText(c.body, p, c.amount, S.settings, c.pay_plan, c.pay_pct) : c.body;
           if (/\[Bank details/.test(body) && !confirm("The contract still contains the placeholder for bank details (Settings). Send anyway?")) return;
           if (full && /\b50 ?%/.test(body) && !confirm("The payment schedule is 100% on signature, but the text still mentions 50%. Send anyway?")) return;
-          if (!full && /\b100 ?%/.test(body) && !confirm("The payment schedule is 50% / 50%, but the text mentions 100%. Send anyway?")) return;
-          if (confirm("Once sent, the text can no longer be changed. Payment: " + C.PLANS[full ? "full" : "split"] + ". Send it for signature?" + warn)) {
+          if (!full && f1 === 50 && /\b100 ?%/.test(body) && !confirm("The payment schedule is 50% / 50%, but the text mentions 100%. Send anyway?")) return;
+          if (confirm("Once sent, the text can no longer be changed. Payment: " + C.planLabel(c) + ". Send it for signature?" + warn)) {
             var upd = { id: id, status: "sent", sent_at: new Date().toISOString(), studio_signature: S.settings.studio_signature || null };
             if (body !== c.body) upd.body = body;
             api.saveContract(upd)
@@ -456,15 +456,20 @@
     var save = $("#cSave");
     if (save) {
       save.onclick = function () {
-        var amt = $("#cAmt").value === "" ? null : +$("#cAmt").value, plan = $("#cPlan").value, cur = byId(S.contracts, S.editingContract) || {};
+        var amt = $("#cAmt").value === "" ? null : +$("#cAmt").value, pct = Math.min(100, Math.max(0, +$("#cPct1").value || 0)), plan = pct >= 100 ? "full" : "split", cur = byId(S.contracts, S.editingContract) || {};
         if (cur.status === "sent") {
-          var body = C.fillText($("#cBody").value, p, amt, S.settings, plan);
+          var body = C.fillText($("#cBody").value, p, amt, S.settings, plan, pct);
           if (plan === "full" && /\b50 ?%/.test(body) && !confirm("The payment schedule is 100% on signature, but the text still mentions 50%. Save anyway?")) return;
-          if (plan !== "full" && /\b100 ?%/.test(body) && !confirm("The payment schedule is 50% / 50%, but the text mentions 100%. Save anyway?")) return;
+          if (plan !== "full" && pct === 50 && /\b100 ?%/.test(body) && !confirm("The payment schedule is 50% / 50%, but the text mentions 100%. Save anyway?")) return;
           if (!confirm("This contract has already been sent. Save your changes? The client will see the new version on the same signing link.")) return;
         }
-        api.saveContract({ id: S.editingContract, title: $("#cTitle").value.trim(), body: C.fillText($("#cBody").value, p, amt, S.settings, plan), amount: amt, pay_plan: plan }).then(reload).then(function () { toast("Contract saved"); render(); }).catch(fail);
+        api.saveContract({ id: S.editingContract, title: $("#cTitle").value.trim(), body: C.fillText($("#cBody").value, p, amt, S.settings, plan, pct), amount: amt, pay_plan: plan, pay_pct: pct }).then(reload).then(function () { toast("Contract saved"); render(); }).catch(fail);
       };
+      var q1 = $("#cPct1"), q2 = $("#cPct2");
+      function clampP(v) { v = +v; return isFinite(v) ? Math.min(100, Math.max(0, v)) : 0; }
+      q1.oninput = function () { q2.value = Math.round((100 - clampP(q1.value)) * 100) / 100; };
+      q2.oninput = function () { q1.value = Math.round((100 - clampP(q2.value)) * 100) / 100; };
+      $$("[data-pp]").forEach(function (b) { b.onclick = function () { q1.value = b.getAttribute("data-pp"); q1.oninput(); }; });
       $("#cImport").onclick = function () { $("#cFile").click(); };
       $("#cFile").onchange = function () {
         var f = this.files[0]; this.value = "";

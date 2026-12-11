@@ -10,7 +10,7 @@
     projects: ["status", "couple_names", "couple_email", "couple_phone", "wedding_date", "venue", "location", "collection", "total", "planner_id",
       "planner_name", "planner_company", "planner_email", "planner_phone", "contact_id", "travel_fees", "bank_account", "quote_validated_at", "proposal_url", "notes", "quote_sent_at", "auto_emails", "tracker", "films",
       "quote_ref", "quote_verified", "quote_sel", "quote_lines", "quote_commission", "quote_issued_at", "quote_custom", "client_selection", "client_selection_at"],
-    contracts: ["project_id", "title", "body", "amount", "status", "sent_at", "studio_signature", "pay_plan"],
+    contracts: ["project_id", "title", "body", "amount", "status", "sent_at", "studio_signature", "pay_plan", "pay_pct"],
     payments: ["paid_at", "remind"],
     contacts: ["kind", "name", "company", "email", "phone", "website", "tag", "follow_up", "next_step_date", "notes"],
     expenses: ["spent_on", "label", "category", "amount", "receipt_url", "project_id"]
@@ -116,14 +116,15 @@
           signature: sig, signed_body: full, body_sha256: h, signer_agent: agent });
         var p = d.projects.filter(function (x) { return x.id === c.project_id; })[0];
         if (p && p.status !== "booked" && p.status !== "delivered") p.status = "payment";
-        if (+c.amount > 0 && c.pay_plan === "full") {
+        var pc = c.pay_pct != null && c.pay_pct !== "" && isFinite(+c.pay_pct) ? Math.min(100, Math.max(0, +c.pay_pct)) : (c.pay_plan === "full" ? 100 : 50);
+        if (+c.amount > 0 && pc >= 100) {
           d.payments.push({ id: uid(), contract_id: c.id, project_id: c.project_id, label: "Full payment (100%) · due on signature", amount: +c.amount, due_date: isoDay(now), paid_at: null, remind: true, reminders_count: 0, last_reminder_at: null });
         } else if (+c.amount > 0) {
-          var first = Math.round(c.amount * 50) / 100, today = isoDay(now);
-          d.payments.push({ id: uid(), contract_id: c.id, project_id: c.project_id, label: "Reservation payment (50%) · due on signature", amount: first, due_date: today, paid_at: null, remind: true, reminders_count: 0, last_reminder_at: null });
+          var first = Math.round(c.amount * pc) / 100, today = isoDay(now), lp = String(Math.round(pc * 100) / 100), rp = String(Math.round((100 - pc) * 100) / 100);
+          if (first > 0) d.payments.push({ id: uid(), contract_id: c.id, project_id: c.project_id, label: "Reservation payment (" + lp + "%) · due on signature", amount: first, due_date: today, paid_at: null, remind: true, reminders_count: 0, last_reminder_at: null });
           if (p && p.wedding_date) {
             var due = addDays(p.wedding_date, -42); if (due < today) due = today;
-            d.payments.push({ id: uid(), contract_id: c.id, project_id: c.project_id, label: "Balance (50%) · due 6 weeks before the event", amount: Math.round((c.amount - first) * 100) / 100, due_date: due, paid_at: null, remind: true, reminders_count: 0, last_reminder_at: null });
+            d.payments.push({ id: uid(), contract_id: c.id, project_id: c.project_id, label: "Balance (" + rp + "%) · due 6 weeks before the event", amount: Math.round((c.amount - first) * 100) / 100, due_date: due, paid_at: null, remind: true, reminders_count: 0, last_reminder_at: null });
           }
         }
         store(d);

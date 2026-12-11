@@ -91,8 +91,8 @@
     "The parties agree that this contract may be concluded and signed electronically. The electronic signature of THE CLIENT, together with the date and time of signature, is valid and binding as a handwritten signature to the extent permitted by law.",
     "",
     "## Payment schedule",
-    "To be paid upon signature (50%): {{deposit}}, to be received by Chromata Films SARL.",
-    "To be paid 6 weeks prior to the event (50%): {{balance}}{{balance_due}}, to be received by Chromata Films SARL.",
+    "To be paid upon signature ({{deposit_pct}}%): {{deposit}}, to be received by Chromata Films SARL.",
+    "To be paid 6 weeks prior to the event ({{balance_pct}}%): {{balance}}{{balance_due}}, to be received by Chromata Films SARL.",
     "TOTAL: {{total}} (VAT 0.00% if outside of Switzerland or not Swiss people).",
     "",
     "We have read and understood the terms above. We hereby agree to the terms of this contract."
@@ -109,29 +109,35 @@
   /* Payment plans of a contract (contracts.pay_plan): "split" = 50% on signature + 50% six weeks before the event (default),
      "full" = 100% on signature. The database builds the payment schedule from it when the client signs. */
   var PLANS = { split: "50% on signature, 50% six weeks before the event", full: "100% on signature" };
-  function vars(p, amount, settings, plan) {
+  /* percentage paid on signature: contracts.pay_pct (any value 0-100); older contracts only have pay_plan */
+  function pctOf(plan, pct) { var n = pct === "" || pct == null ? NaN : +pct; return isFinite(n) ? Math.min(100, Math.max(0, n)) : (plan === "full" ? 100 : 50); }
+  function nice(n) { return String(Math.round(n * 100) / 100); }
+  function planLabel(c) { var f = pctOf(c.pay_plan, c.pay_pct); return f >= 100 ? PLANS.full : nice(f) + "% on signature, " + nice(100 - f) + "% six weeks before the event"; }
+  function vars(p, amount, settings, plan, pct) {
     settings = settings || {};
-    var fee = +amount || +p.total || 0, full = plan === "full", dep = full ? fee : Math.round(fee * 50) / 100, bal = Math.round((fee - dep) * 100) / 100;
+    var f = pctOf(plan, pct), fee = +amount || +p.total || 0, full = f >= 100, dep = Math.round(fee * f) / 100, bal = Math.round((fee - dep) * 100) / 100;
     var due = "";
     if (!full && /^\d{4}-\d{2}-\d{2}/.test(p.wedding_date || "")) { var d = new Date(p.wedding_date.slice(0, 10) + "T12:00:00"); d.setDate(d.getDate() - 42); due = " (due " + fmtDate(d.toISOString().slice(0, 10)) + ")"; }
     return {
       couple: p.couple_names || "[couple names]", client: p.couple_names || "[client names]", collection: p.collection || "[collection]", date: fmtDate(p.wedding_date), venue: p.venue || "[venue]", location: p.location || "",
-      total: fee ? money(fee) : "[amount]", deposit: fee ? money(dep) : "[amount]", balance: fee ? money(bal) : "[amount]", balance_due: due,
+      total: fee ? money(fee) : "[amount]", deposit: fee ? money(dep) : "[amount]", balance: fee ? money(bal) : "[amount]", balance_due: due, deposit_pct: nice(f), balance_pct: nice(100 - f),
       bank_details: bankFor(settings, p.bank_account) || "[Bank details: add them in the back office, Settings]"
     };
   }
+  /* templates saved before the percentages were adjustable say "(50%)" next to the two amounts: make those follow the schedule too */
+  function pctTokens(t) { return String(t).replace(/\(\s*50\s*%\s*\)(\s*:\s*\{\{deposit\}\})/g, "({{deposit_pct}}%)$1").replace(/\(\s*50\s*%\s*\)(\s*:\s*\{\{balance\}\})/g, "({{balance_pct}}%)$1"); }
   /* A custom quote names its own kind of event (same rule as accept_quote in schema.sql). */
   function titleFor(p) {
     var k = p.quote_custom && String(p.quote_custom.kind || "").trim();
     return (k ? k.slice(0, 60) + " film agreement" : "Wedding film agreement") + " · " + (p.couple_names || "Clients");
   }
-  function build(p, amount, settings, plan) {
+  function build(p, amount, settings, plan, pct) {
     settings = settings || {};
-    var body = fill(settings.contract_template && settings.contract_template.trim() ? settings.contract_template : DEFAULT_TEMPLATE, vars(p, amount, settings, plan));
+    var body = fill(pctTokens(settings.contract_template && settings.contract_template.trim() ? settings.contract_template : DEFAULT_TEMPLATE), vars(p, amount, settings, plan, pct));
     return { title: titleFor(p), body: body };
   }
   /* The studio's own contract (imported file): the same {{tokens}} are filled in, the rest is kept word for word. */
-  function fillText(text, p, amount, settings, plan) { return fill(text, vars(p, amount, settings, plan)); }
+  function fillText(text, p, amount, settings, plan, pct) { return fill(pctTokens(text), vars(p, amount, settings, plan, pct)); }
 
   /* "## Heading" lines (any number of #) become sub-headings, "- " lines bullets, **text** bold; everything else keeps its line breaks. */
   function inline(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>"); }
@@ -304,5 +310,5 @@
     };
   }
 
-  w.CRMContract = { DEFAULT_TEMPLATE: DEFAULT_TEMPLATE, bankKey: bankKey, bankFor: bankFor, build: build, fillText: fillText, titleFor: titleFor, PLANS: PLANS, importFile: importFile, docxToText: docxToText, mdToText: mdToText, render: render, esc: esc, eur: eur, money: money, fmtDate: fmtDate, countries: countries, signaturePad: signaturePad };
+  w.CRMContract = { DEFAULT_TEMPLATE: DEFAULT_TEMPLATE, bankKey: bankKey, bankFor: bankFor, build: build, fillText: fillText, titleFor: titleFor, PLANS: PLANS, pctOf: pctOf, planLabel: planLabel, importFile: importFile, docxToText: docxToText, mdToText: mdToText, render: render, esc: esc, eur: eur, money: money, fmtDate: fmtDate, countries: countries, signaturePad: signaturePad };
 })(window);

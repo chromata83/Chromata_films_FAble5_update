@@ -123,6 +123,10 @@ alter table public.contracts add column if not exists signed_body text;
 alter table public.contracts add column if not exists pay_plan text not null default 'split';
 alter table public.contracts drop constraint if exists contracts_pay_plan_check;
 alter table public.contracts add constraint contracts_pay_plan_check check (pay_plan in ('split', 'full'));
+-- percentage paid on signature (any value 0-100, the rest is due six weeks before the event); null = the plan above (50 or 100)
+alter table public.contracts add column if not exists pay_pct numeric;
+alter table public.contracts drop constraint if exists contracts_pay_pct_check;
+alter table public.contracts add constraint contracts_pay_pct_check check (pay_pct is null or (pay_pct >= 0 and pay_pct <= 100));
 
 -- ---------- payments (created automatically when a contract is signed) ----------
 create table if not exists public.payments (
@@ -205,7 +209,7 @@ $$;
 drop function if exists public.sign_contract(text, text, text, text);
 create or replace function public.sign_contract(p_token text, p_names text, p_email text, p_address text, p_country text, p_signature text, p_agent text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare c public.contracts; p public.projects; full_text text; first_amt numeric; due2 date;
+declare c public.contracts; p public.projects; full_text text; first_amt numeric; due2 date; pc numeric; lp text; rp text;
 begin
   if length(trim(coalesce(p_names, ''))) < 2 then raise exception 'Name required'; end if;
   if coalesce(p_email, '') !~ '^[^@\s]+@[^@\s]+\.[^@\s]{2,}$' then raise exception 'A valid email is required'; end if;
@@ -235,17 +239,23 @@ begin
   update public.projects set status = 'payment' where id = c.project_id and status not in ('booked', 'delivered');
 
   -- payment schedule, as chosen in the contract: 100% on signature, or 50% on signature + 50% six weeks before the event
-  if coalesce(c.amount, 0) > 0 and c.pay_plan = 'full' then
+  -- the studio can set any percentage on signature (contracts.pay_pct); without it: 50, or 100 for the 'full' plan
+  pc := coalesce(c.pay_pct, case when c.pay_plan = 'full' then 100 else 50 end);
+  lp := trim(trailing '.' from trim(trailing '0' from to_char(round(pc, 2), 'FM990.00')));
+  rp := trim(trailing '.' from trim(trailing '0' from to_char(round(100 - pc, 2), 'FM990.00')));
+  if coalesce(c.amount, 0) > 0 and pc >= 100 then
     insert into public.payments (contract_id, project_id, label, amount, due_date)
       values (c.id, c.project_id, 'Full payment (100%) · due on signature', c.amount, current_date);
   elsif coalesce(c.amount, 0) > 0 then
-    first_amt := round(c.amount / 2, 2);
-    insert into public.payments (contract_id, project_id, label, amount, due_date)
-      values (c.id, c.project_id, 'Reservation payment (50%) · due on signature', first_amt, current_date);
+    first_amt := round(c.amount * pc / 100, 2);
+    if first_amt > 0 then
+      insert into public.payments (contract_id, project_id, label, amount, due_date)
+        values (c.id, c.project_id, 'Reservation payment (' || lp || '%) · due on signature', first_amt, current_date);
+    end if;
     if p.wedding_date is not null then
       due2 := greatest(p.wedding_date - 42, current_date);
       insert into public.payments (contract_id, project_id, label, amount, due_date)
-        values (c.id, c.project_id, 'Balance (50%) · due 6 weeks before the event', c.amount - first_amt, due2);
+        values (c.id, c.project_id, 'Balance (' || rp || '%) · due 6 weeks before the event', c.amount - first_amt, due2);
     end if;
   end if;
   return jsonb_build_object('ok', true);
@@ -480,6 +490,8 @@ begin
   v_body := replace(v_body, '{{venue}}', coalesce(pr.venue, '[venue]'));
   v_body := replace(v_body, '{{location}}', coalesce(pr.location, ''));
   v_body := replace(v_body, '{{total}}', public.fmt_money(fee));
+  v_body := replace(v_body, '{{deposit_pct}}', '50');
+  v_body := replace(v_body, '{{balance_pct}}', '50');
   v_body := replace(v_body, '{{deposit}}', public.fmt_money(dep));
   v_body := replace(v_body, '{{balance}}', public.fmt_money(fee - dep));
   v_body := replace(v_body, '{{balance_due}}', due);
